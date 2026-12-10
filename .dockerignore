@@ -1,0 +1,10 @@
+.git
+**/.env
+**/.env.*
+**/.venv*
+**/*.db
+**/*.db-*
+**/__pycache__
+**/.pytest_cache
+women-safety-platform
+women-safety-platform-safeher-final

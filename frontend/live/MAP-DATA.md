@@ -1,0 +1,5 @@
+# Central Bengaluru map context
+
+This optional basemap is a frozen extract from the [OpenFreeMap](https://openfreemap.org/) OpenMapTiles-compatible 22 November 2026 snapshot. It is based on [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) data under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). OpenMapTiles vector-tile schema: [openmaptiles.org](https://openmaptiles.org/).
+
+`safeher-map-context.json.gz` contains the processed extract, available on the app at `/app/map-context.json`. Source tiles: `https://tiles.openfreemap.org/planet/20261122_124456_pt/14/{x}/{y}.pbf`, x=11721–11725, y=7594–7598. The bundled data is limited to roughly 4.1 km around the central study area, clipped and simplified, with selected names and larger building footprints. It does not expand the original 3 km routing/risk study area and is not a live source of traffic, emergency facility availability, lane guidance, or routing data. Detail can be missing or outdated. The browser reads the same cacheable map asset independently of the vehicle's position or the map's viewport.
