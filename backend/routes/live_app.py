@@ -92,11 +92,8 @@ def live_html():
     swap('id="bDrop" placeholder=', 'id="bDrop" list="local-landmarks" placeholder=')
     swap('More space for an easier ride.', 'An upgrade from Economy with added comfort.', n=3)
     swap('ಸುಲಭ ಪ್ರಯಾಣಕ್ಕಾಗಿ ಹೆಚ್ಚಿನ ಸ್ಥಳ.', 'ಇಕಾನಮಿಗಿಂತ ಹೆಚ್ಚು ಆರಾಮದಾಯಕ ಸವಾರಿ.')
-    # Reuse the booking parser without changing its rules or inputs.
-    swap('return {kinds,vehicles,trip,estimate,money,portrait};',
-         'return {kinds,vehicles,trip,estimate,money,portrait,point};')
     swap('</head>', '<link rel="stylesheet" href="/app/booking-safety-preview.css"></head>')
-    swap('</body>', '<script src="/app/booking-safety-preview.js" data-connected="true"></script></body>')
+    swap('</body>', '<script src="/app/booking-safety-preview.js"></script></body>')
     return html
 
 
