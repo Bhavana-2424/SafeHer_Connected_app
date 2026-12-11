@@ -254,7 +254,7 @@ async function findLocation(value) {
 
     const original=value.toLowerCase().trim();
     const key=original==='central bengaluru' ? original : original.replace(/,?\s+bengaluru$/,'').trim();
-    const alias={'mg road':'MG Road Metro Station','m g road':'MG Road Metro Station','cubbon':'Cubbon Park','vidhan soudha':'Vidhana Soudha','bengaluru':'Central Bengaluru','shantinagar':'Shantinagara TTMC','shanti nagar':'Shantinagara TTMC','shantinagara':'Shantinagara TTMC','shivajinagar':'Shivajinagar Bus Station','shivaji nagar':'Shivajinagar Bus Station'};
+    const alias={'mg road':'MG Road Metro Station','m g road':'MG Road Metro Station','cubbon':'Cubbon Park','vidhan soudha':'Vidhana Soudha','bengaluru':'Central Bengaluru','shantinagar':'Shantinagara TTMC','shanti nagar':'Shantinagara TTMC','shantinagara':'Shantinagara TTMC','shivajinagar':'Shivajinagar Bus Station','shivaji nagar':'Shivajinagar Bus Station','shivajainagr':'Shivajinagar Bus Station'};
     const canonical=alias[key]||Object.keys(PLACES).find(name=>name.toLowerCase()===key);
     if(!canonical)throw Error('Place not found offline. Choose a listed landmark, enter coordinates, or tap the map.');
     const [lat,lon]=PLACES[canonical];return {lat,lon};

@@ -77,6 +77,7 @@
         const problem=String(e?.message||'');
         status.textContent=/outside|boundary|study area/i.test(problem)?i18n('Outside the central Bengaluru study area.','ಕೇಂದ್ರ ಬೆಂಗಳೂರು ಅಧ್ಯಯನ ಪ್ರದೇಶದ ಹೊರಗೆ.'):
           /not found|landmark/i.test(problem)?i18n('Choose a listed landmark or enter latitude, longitude.','ಪಟ್ಟಿಯಲ್ಲಿರುವ ಸ್ಥಳ ಅಥವಾ ಅಕ್ಷಾಂಶ, ರೇಖಾಂಶ ನಮೂದಿಸಿ.'):
+          /too close/i.test(problem)?i18n('These locations use the same mapped road point. Choose a pickup or drop-off a little farther away.','ಈ ಸ್ಥಳಗಳು ನಕ್ಷೆಯಲ್ಲಿರುವ ಒಂದೇ ರಸ್ತೆ ಬಿಂದುವನ್ನು ಬಳಸುತ್ತವೆ. ಸ್ವಲ್ಪ ದೂರದ ಪಿಕಪ್ ಅಥವಾ ಇಳಿಯುವ ಸ್ಥಳವನ್ನು ಆಯ್ಕೆಮಾಡಿ.'):
           i18n('No route comparison is available for these locations. You can continue booking as before.','ಈ ಸ್ಥಳಗಳಿಗೆ ಮಾರ್ಗ ಹೋಲಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ನೀವು ಎಂದಿನಂತೆ ಬುಕಿಂಗ್ ಮುಂದುವರಿಸಬಹುದು.');
       }
     },300);

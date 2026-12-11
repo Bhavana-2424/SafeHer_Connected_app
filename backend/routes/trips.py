@@ -90,7 +90,8 @@ def coordinates(value):
     if key != 'central bengaluru':
         key = key.removesuffix(' bengaluru').strip(', ')
     key = {'mg road': 'mg road metro station', 'cubbon': 'cubbon park', 'vidhan soudha': 'vidhana soudha', 'shantinagar': 'shantinagara ttmc',
-           'shanti nagar': 'shantinagara ttmc', 'shivajinagar': 'shivajinagar bus station',
+           'shanti nagar': 'shantinagara ttmc', 'shantinagara': 'shantinagara ttmc', 'shivajinagar': 'shivajinagar bus station',
+           'shivajainagr': 'shivajinagar bus station',
            'shivaji nagar': 'shivajinagar bus station'}.get(key, key)
     try:
         lat, lon = LANDMARKS.get(key) or tuple(map(float, key.split(',')))

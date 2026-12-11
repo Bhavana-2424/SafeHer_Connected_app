@@ -86,7 +86,7 @@ def live_html():
     script_end = html.index('</script>', script_start) + len('</script>')
     html = html[:script_start] + (assets / 'check-safety-scripts.html').read_text(encoding='utf-8') + html[script_end:]
     swap('>Route Safety Map</button>', '>Check safety</button>')
-    swap("'vidhan soudha':'vidhana soudha'})[k]", "'vidhan soudha':'vidhana soudha','shantinagar':'shantinagara ttmc','shanti nagar':'shantinagara ttmc','shivajinagar':'shivajinagar bus station','shivaji nagar':'shivajinagar bus station'})[k]")
+    swap("'vidhan soudha':'vidhana soudha'})[k]", "'vidhan soudha':'vidhana soudha','shantinagar':'shantinagara ttmc','shanti nagar':'shantinagara ttmc','shantinagara':'shantinagara ttmc','shivajainagr':'shivajinagar bus station','shivajinagar':'shivajinagar bus station','shivaji nagar':'shivajinagar bus station'})[k]")
     swap("'central bengaluru':[12.9716,77.5946]", "'central bengaluru':[12.9716,77.5946],'shantinagara ttmc':[12.954469,77.592434],'shivajinagar bus station':[12.983409,77.603104]")
     swap('id="bPickup" placeholder=', 'id="bPickup" list="local-landmarks" placeholder=')
     swap('id="bDrop" placeholder=', 'id="bDrop" list="local-landmarks" placeholder=')
