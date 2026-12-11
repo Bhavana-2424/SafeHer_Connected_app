@@ -92,6 +92,11 @@ def live_html():
     swap('id="bDrop" placeholder=', 'id="bDrop" list="local-landmarks" placeholder=')
     swap('More space for an easier ride.', 'An upgrade from Economy with added comfort.', n=3)
     swap('ಸುಲಭ ಪ್ರಯಾಣಕ್ಕಾಗಿ ಹೆಚ್ಚಿನ ಸ್ಥಳ.', 'ಇಕಾನಮಿಗಿಂತ ಹೆಚ್ಚು ಆರಾಮದಾಯಕ ಸವಾರಿ.')
+    # Reuse the booking parser without changing its rules or inputs.
+    swap('return {kinds,vehicles,trip,estimate,money,portrait};',
+         'return {kinds,vehicles,trip,estimate,money,portrait,point};')
+    swap('</head>', '<link rel="stylesheet" href="/app/booking-safety-preview.css"></head>')
+    swap('</body>', '<script src="/app/booking-safety-preview.js" data-connected="true"></script></body>')
     return html
 
 
@@ -135,3 +140,13 @@ def check_safety_css():
 @router.get('/app/facilities.js')
 def facilities_js():
     return FileResponse(assets / 'facilities.js', media_type='text/javascript', headers=HEADERS)
+
+
+@router.get('/app/booking-safety-preview.css')
+def booking_safety_preview_css():
+    return FileResponse(assets / 'booking-safety-preview.css', media_type='text/css', headers=HEADERS)
+
+
+@router.get('/app/booking-safety-preview.js')
+def booking_safety_preview_js():
+    return FileResponse(assets / 'booking-safety-preview.js', media_type='text/javascript', headers=HEADERS)
