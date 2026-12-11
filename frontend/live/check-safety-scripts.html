@@ -77,7 +77,7 @@ const SafeHerRouteData=(()=>{
  return {bundle,getRisk,calculate};
 })();
 
-let SafeHerRoadMap;
+let SafeHerRoadMap, SafeHerBookingCards;
 function openSafeHerRouteMap() {
   if(!SafeHerRoadMap) SafeHerRoadMap = makeSafeHerRouteMap();
   requestAnimationFrame(()=>SafeHerRoadMap.invalidateSize());
@@ -414,17 +414,19 @@ function csMiniFigure(route,fit,color){
  fig.append(svg,cap);return fig;
 }
 
-function displayRoutes(result, keepView=false) {
+function displayRoutes(result, keepView=false, preview=null) {
+    const target=preview?.target||routesContainer;
     const oldChoice=keepView?chosenRoute:null;
     const previousScroll=keepView?(routesContainer.querySelector('.cs-route-board')?.scrollLeft||0):0;
-    lastResult=result;
-    chosenRoute=null;visibleRoutes=[];
-    routesContainer.replaceChildren();routeLines.clearLayers();
-    cs('csRouteTools').hidden=false;
+    if(!preview){
+      lastResult=result;chosenRoute=null;visibleRoutes=[];routeLines.clearLayers();
+      cs('csRouteTools').hidden=false;
+    }
+    target.replaceChildren();
     const baseline=result.routes.find(r=>r.route_type==='shortest');
     const shapes=new Map(result.routes.map(r=>[r.route_type,JSON.stringify(r.geometry)]));
     const missing=Object.keys(routeNames).filter(type=>!shapes.has(type));
-    if(missing.length)routesContainer.append(csText('p',`Not available for this trip: ${missing.map(k=>routeNames[k]).join(', ')}. Routes using the risk index require scored edges.`, 'cs-help'));
+    if(missing.length)target.append(csText('p',`Not available for this trip: ${missing.map(k=>routeNames[k]).join(', ')}. Routes using the risk index require scored edges.`, 'cs-help'));
     const board=document.createElement('div');board.className='cs-route-board';board.dataset.count=String(result.routes.length);
     board.tabIndex=0;board.setAttribute('role','region');board.setAttribute('aria-label','Side-by-side route previews');
     const nav=document.createElement('div');nav.className='cs-row cs-navigator';nav.setAttribute('role','group');nav.setAttribute('aria-label','Jump to route preview');
@@ -433,9 +435,12 @@ function displayRoutes(result, keepView=false) {
     const short={shortest:'Shortest',balanced:'Balanced',lower_risk:'Lower estimated risk'};
     for(const route of result.routes){
         const type=route.route_type,color=routeColors[type],stats=csMetrics(route,baseline);
-        const line=L.polyline(route.geometry.map(point=>[point.lat,point.lon]),{color,weight:5,opacity:.83,bubblingMouseEvents:false}).addTo(routeLines);
+        let line;
+        if(!preview){
+        line=L.polyline(route.geometry.map(point=>[point.lat,point.lon]),{color,weight:5,opacity:.83,bubblingMouseEvents:false}).addTo(routeLines);
         line.bindPopup(csText('span',routeNames[type]),{autoPan:false});
         line.on('click',()=>csSelection(type,false));
+        }
         const card=document.createElement('article');card.className='route-card';card.dataset.route=type;card.style.setProperty('--cs-route-color',color);
         const head=document.createElement('div');head.className='cs-route-head';head.append(csText('span',tags[type],'cs-route-tag'),csText('h3',routeNames[type]));
         card.append(head,csMiniFigure(route,fit,color));
@@ -448,18 +453,20 @@ function displayRoutes(result, keepView=false) {
         let detail='Shortest-route baseline';
         if(!stats.base)detail=baseline?`vs. shortest: ${stats.signed(stats.delta,3)} km · ${stats.signed(stats.deltaTime,1)} min · ${stats.rel}`:'Shortest comparison unavailable';
         card.append(csText('p',detail,'cs-help cs-delta'));
-        const btn=csText('button','View Route','cs-open-map');btn.type='button';btn.title='View on the interactive map';btn.addEventListener('click',()=>csSelection(type,true));
-        visibleRoutes.push({route,line,btn,card});card.append(csStreetList(route,result.endpoints),btn);board.append(card);
+        const btn=csText('button','View Route','cs-open-map');btn.type='button';btn.title='View on the interactive map';btn.addEventListener('click',()=>preview?preview.open(type):csSelection(type,true));
+        if(!preview)visibleRoutes.push({route,line,btn,card});card.append(csStreetList(route,result.endpoints),btn);board.append(card);
         const jump=csText('button',short[type]);jump.type='button';jump.style.setProperty('--cs-route-color',color);
         jump.onclick=()=>{if(board.scrollWidth>board.clientWidth)board.scrollTo({left:card.offsetLeft-2,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});else btn.focus({preventScroll:true});};
         nav.append(jump);
     }
-    routesContainer.append(nav,csText('p','Swipe across on a phone, or tap a route name. All previews use the same map scale.', 'cs-help cs-scroll-hint'),board,
+    target.append(nav,csText('p','Swipe across on a phone, or tap a route name. All previews use the same map scale.', 'cs-help cs-scroll-hint'),board,
       csText('p','Roads: © OpenStreetMap contributors (ODbL). Dotted links show where a selected point snaps to a nearby road node.', 'cs-help cs-under-note'));
+    if(preview){target.append(csText('p',result.limitations,'cs-help'));return;}
     if(previousScroll)board.scrollLeft=previousScroll;
     csSelection(oldChoice,false);
     if(!keepView&&visibleRoutes.length)map.fitBounds(L.featureGroup(visibleRoutes.map(o=>o.line)).getBounds(),{padding:[25,25],maxZoom:17});
     routesContainer.append(csText('p',result.limitations,'cs-help'));
+    routesContainer.dispatchEvent(new Event('safeher:routes'));
 }
 
 
@@ -804,6 +811,12 @@ function csStreetList(route,selection){
 }
 
 
+SafeHerBookingCards=async (originValue,destinationValue,target,open,stillCurrent)=>{
+ const origin=await findLocation(originValue),destination=await findLocation(destinationValue);
+ validateLocation(origin);validateLocation(destination);
+ const result=SafeHerRouteData.calculate({origin,destination,preference:'balanced'});
+ if(stillCurrent())displayRoutes({...result,endpoints:{origin,destination,originValue,destinationValue}},false,{target,open});
+};
 loadAllRiskZones();
 SafeHerFacilities.mount(map);
 return map;
