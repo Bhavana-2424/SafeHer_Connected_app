@@ -90,6 +90,8 @@ def live_html():
     swap("'central bengaluru':[12.9716,77.5946]", "'central bengaluru':[12.9716,77.5946],'shantinagara ttmc':[12.954469,77.592434],'shivajinagar bus station':[12.983409,77.603104]")
     swap('id="bPickup" placeholder=', 'id="bPickup" list="local-landmarks" placeholder=')
     swap('id="bDrop" placeholder=', 'id="bDrop" list="local-landmarks" placeholder=')
+    swap('A standard ride for everyday trips.', 'A budget-friendly ride.', n=3)
+    swap('ದಿನನಿತ್ಯದ ಪ್ರಯಾಣಕ್ಕೆ ಸಾಮಾನ್ಯ ಸವಾರಿ.', 'ಕೈಗೆಟುಕುವ ದರದ ಸವಾರಿ.')
     swap('More space for an easier ride.', 'An upgrade from Economy with added comfort.', n=3)
     swap('ಸುಲಭ ಪ್ರಯಾಣಕ್ಕಾಗಿ ಹೆಚ್ಚಿನ ಸ್ಥಳ.', 'ಇಕಾನಮಿಗಿಂತ ಹೆಚ್ಚು ಆರಾಮದಾಯಕ ಸವಾರಿ.')
     swap('</head>', '<link rel="stylesheet" href="/app/booking-safety-preview.css"></head>')

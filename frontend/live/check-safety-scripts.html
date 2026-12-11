@@ -443,7 +443,16 @@ function displayRoutes(result, keepView=false, preview=null) {
         }
         const card=document.createElement('article');card.className='route-card';card.dataset.route=type;card.style.setProperty('--cs-route-color',color);
         const head=document.createElement('div');head.className='cs-route-head';head.append(csText('span',tags[type],'cs-route-tag'),csText('h3',routeNames[type]));
+        if(preview){
+          const kannada=document.documentElement.lang==='kn';
+          const suggestion=type==='shortest'?(kannada?'ಇಕಾನಮಿಗೆ ಸೂಚಿಸಲಾಗಿದೆ':'Suggested for Economy'):
+            type==='balanced'?(kannada?'ಕಂಫರ್ಟ್‌ಗೆ ಸೂಚಿಸಲಾಗಿದೆ':'Suggested for Comfort'):null;
+          if(suggestion)head.append(csText('span',suggestion,'bsp-tier-badge'));
+        }
         card.append(head,csMiniFigure(route,fit,color));
+        if(preview&&type==='lower_risk')card.append(csText('p',document.documentElement.lang==='kn'?
+          'ಐತಿಹಾಸಿಕ ಸೂಚ್ಯಂಕಕ್ಕೆ ದೂರಕ್ಕಿಂತ ಹೆಚ್ಚು ಆದ್ಯತೆ. ಈ ಮಾರ್ಗ ಹೆಚ್ಚು ದೂರವಾಗಬಹುದು.':
+          'Gives the historical index more weight than Balanced. May take a longer route.', 'cs-help bsp-risk-priority'));
         const matches=[...shapes].filter(([other,geometry])=>other!==type&&geometry===shapes.get(type));
         card.append(csText('p',matches.length?`Same path as ${matches.map(([other])=>routeNames[other]).join(' and ')}.`:stats.base?'Reference route for comparisons.':'Distinct path in this comparison.', 'cs-help cs-overlap'));
         const table=document.createElement('dl');table.className='cs-quick-stats';
