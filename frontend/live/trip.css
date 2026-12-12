@@ -9,3 +9,7 @@
 .ops-route-optin{display:flex;align-items:center;gap:.5rem;margin-top:.6rem;font-weight:650}.ops-route-optin input{width:auto}
 .ops-route-pin span{display:grid;place-items:center;width:22px;height:22px;border:2px solid white;box-sizing:border-box;border-radius:50%;color:#fff;font:bold 11px system-ui,sans-serif;box-shadow:0 1px 5px #0006}
 #opsViewerRoute{margin-top:.5rem}#opsViewerRoute[hidden]{display:none}
+
+.ops-vehicle-marker{display:grid;place-items:center;box-sizing:border-box;background:#b31e68;border:2px solid white;border-radius:50%;color:white;box-shadow:0 2px 7px #190d35a0}.ops-vehicle-marker.ops-vehicle-stale{background:#5e5967;border-style:dashed}.ops-vehicle-marker:focus-visible{outline:3px solid #f3b24d;outline-offset:2px}
+
+.ops-follow-status{padding:4px 0;font-weight:650}.ops-share-icon{display:inline-grid;place-items:center;width:44px;height:42px;padding:0;border-radius:12px;line-height:1;text-decoration:none}.ops-share-icon svg{width:24px;height:24px;display:block}.ops-share-whatsapp{background:#196f42;color:#fff;border:1px solid #6bc894}.ops-share-whatsapp:hover{background:#207d4d;color:#fff}.ops-share-gmail{background:#fff;border:1px solid #ece4f1}.ops-share-gmail:hover{background:#f1e9f4}.ops-share-icon:focus-visible{outline:2px solid #f1b7ed;outline-offset:2px}.ops-share-local:not([hidden]){margin:7px 0 0;padding:7px 9px;border:1px solid #a17690;border-radius:7px;color:#ffe7cf}
