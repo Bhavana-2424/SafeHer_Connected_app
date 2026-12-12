@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager, suppress
 
 from fastapi.concurrency import run_in_threadpool
@@ -24,14 +25,42 @@ from routes.services import router as services_router
 
 from database.connection import Base, engine
 from models.user import User
+from email_validator import EmailNotValidError, validate_email
+from sqlalchemy import select
+from utils.security import hash_password, verify_password
 
 def check_trip_signals():
     with SessionLocal() as db:
         trips.watch(db)
 
 
+def provision_pilot_admin():
+    """Optional server-only setup for test hosts without an interactive shell."""
+    raw_email = os.environ.get('SAFEHER_PILOT_ADMIN_EMAIL')
+    password = os.environ.get('SAFEHER_PILOT_ADMIN_PASSWORD')
+    if raw_email is None and password is None:
+        return
+    if not raw_email or not password or not 20 <= len(password) <= 128:
+        raise RuntimeError('Pilot Admin requires a valid email and a generated password of 20–128 characters.')
+    try:
+        email = validate_email(raw_email.strip(), check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        raise RuntimeError('Pilot Admin email is invalid.') from None
+    with SessionLocal() as db:
+        existing = db.scalar(select(User).where(User.email == email))
+        if existing is not None:
+            # Never take over, promote, or reset an account that registered this email.
+            if existing.role != 'admin' or not verify_password(password, existing.hashed_password):
+                raise RuntimeError('Pilot Admin email already exists with different credentials or role. Use a new reserved email.')
+            return
+        db.add(User(full_name='SafeHer Pilot Admin', email=email, hashed_password=hash_password(password), role='admin'))
+        db.commit()
+    logging.getLogger(__name__).info('Optional pilot administrator created.')
+
+
 @asynccontextmanager
 async def lifespan(app):
+    await run_in_threadpool(provision_pilot_admin)
     async def monitor():
         while True:
             try:
