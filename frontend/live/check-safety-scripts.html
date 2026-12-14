@@ -463,7 +463,15 @@ function displayRoutes(result, keepView=false, preview=null) {
         if(!stats.base)detail=baseline?`vs. shortest: ${stats.signed(stats.delta,3)} km · ${stats.signed(stats.deltaTime,1)} min · ${stats.rel}`:'Shortest comparison unavailable';
         card.append(csText('p',detail,'cs-help cs-delta'));
         const btn=csText('button','View Route','cs-open-map');btn.type='button';btn.title='View on the interactive map';btn.addEventListener('click',()=>preview?preview.open(type):csSelection(type,true));
-        if(!preview)visibleRoutes.push({route,line,btn,card});card.append(csStreetList(route,result.endpoints),btn);board.append(card);
+        if(!preview)visibleRoutes.push({route,line,btn,card});
+        card.append(csStreetList(route,result.endpoints),btn);
+        if(preview?.book){
+          const confirm=csText('button',document.documentElement.lang==='kn'?'ಬುಕಿಂಗ್ ದೃಢೀಕರಿಸಿ':'Confirm booking','bsp-book-route');
+          confirm.type='button';confirm.addEventListener('click',()=>preview.book({mode:type,name:routeNames[type],distance:route.distance_km}));
+          confirm.setAttribute('aria-label',`${confirm.textContent} · ${routeNames[type]}`);
+          card.append(confirm);
+        }
+        board.append(card);
         const jump=csText('button',short[type]);jump.type='button';jump.style.setProperty('--cs-route-color',color);
         jump.onclick=()=>{if(board.scrollWidth>board.clientWidth)board.scrollTo({left:card.offsetLeft-2,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});else btn.focus({preventScroll:true});};
         nav.append(jump);
@@ -820,11 +828,11 @@ function csStreetList(route,selection){
 }
 
 
-SafeHerBookingCards=async (originValue,destinationValue,target,open,stillCurrent)=>{
+SafeHerBookingCards=async (originValue,destinationValue,target,open,stillCurrent,book)=>{
  const origin=await findLocation(originValue),destination=await findLocation(destinationValue);
  validateLocation(origin);validateLocation(destination);
  const result=SafeHerRouteData.calculate({origin,destination,preference:'balanced'});
- if(stillCurrent())displayRoutes({...result,endpoints:{origin,destination,originValue,destinationValue}},false,{target,open});
+ if(stillCurrent())displayRoutes({...result,endpoints:{origin,destination,originValue,destinationValue}},false,{target,open,book});
 };
 loadAllRiskZones();
 SafeHerFacilities.mount(map);

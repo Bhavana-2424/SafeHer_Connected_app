@@ -60,6 +60,7 @@ def test_roles_trip_incidents_and_shares(tmp_path, monkeypatch):
     def book():
         r = c.post('/trips/match',headers=rider,json=req)
         assert r.status_code == 201, r.text
+        assert r.json()['route_mode'] is None
         assert r.json()['total_fare'] == round(20*r.json()['distance_km'],2)
         return r.json()['id']
 
@@ -86,9 +87,48 @@ def test_roles_trip_incidents_and_shares(tmp_path, monkeypatch):
     assert 'pickup_pin' not in c.get('/trips/list/rider',headers=rider).json()[0]
     assert c.post(f'/bookings/{rid}/cancel',headers=rider).status_code == 200
 
+    # All three explicit choices use the saved server route, not the default route at PIN start.
+    card_req = {**req, 'pickup':'Garuda Mall', 'destination':'Commercial Street', 'booked_for':'other'}
+    assert c.post('/trips/match', headers=rider, json={**card_req, 'route_mode':'unknown'}).status_code == 422
+    assert c.patch('/providers/availability', headers=driver, json={'available':False}).status_code == 200
+    assert c.get('/trips/rates', headers=rider).json() == {}
+    assert c.post('/trips/match', headers=rider, json={**card_req, 'route_mode':'shortest'}).status_code == 409
+    assert c.patch('/providers/availability', headers=driver, json={'available':True}).status_code == 200
+    calculate = trips.calculate_routes
+    with monkeypatch.context() as patch:
+        def only_shortest(request):
+            result = calculate(request)
+            return result.model_copy(update={'routes':[r for r in result.routes if r.route_type == 'shortest']})
+        patch.setattr(trips, 'calculate_routes', only_shortest)
+        unavailable = c.post('/trips/match', headers=rider, json={**card_req, 'route_mode':'lower_risk'})
+        assert unavailable.status_code == 422 and 'unavailable' in unavailable.text
+    plans = []
+    for mode in trips.ROUTE_NAMES:
+        expected = trips.route_for(trips.NewRide(**card_req), mode, strict=True)
+        plan_at_booking = [[p.lat,p.lon] for p in expected.geometry]
+        plans.append(plan_at_booking)
+        created = c.post('/trips/match', headers=rider, json={**card_req, 'route_mode':mode})
+        assert created.status_code == 201, created.text
+        result = created.json()
+        rid = result['id']
+        assert result['route_mode'] == mode and result['route_name'] == trips.ROUTE_NAMES[mode]
+        assert result['booked_for'] == 'other' and result['ride_type'] == 'Economy'
+        assert result['distance_km'] == expected.distance_km
+        assert result['total_fare'] == round(20*expected.distance_km,2)
+        with Session() as db:
+            assert db.get(Trip,rid).plan == plan_at_booking
+        assert action('decision',driver,{'status':'accepted'}).status_code == 200
+        assert next(x for x in c.get('/trips/list/driver',headers=driver).json() if x['id']==rid)['route_mode'] == mode
+        pin = next(x for x in c.get('/trips/list/rider',headers=rider).json() if x['id']==rid)['pickup_pin']
+        assert action('start',driver,{'pin':pin}).status_code == 200
+        tracked = c.get(f'/trips/{rid}/track',headers=rider).json()
+        assert tracked['plan'] == plan_at_booking and tracked['trip']['route_name'] == trips.ROUTE_NAMES[mode]
+        assert action('end',driver).status_code == 200
+    assert len({tuple(map(tuple,p)) for p in plans}) == 3
+
     rid = book()
     assert action('decision',driver,{'status':'accepted'}).status_code == 200
-    pin = c.get('/trips/list/rider',headers=rider).json()[0]['pickup_pin']
+    pin = next(x for x in c.get('/trips/list/rider',headers=rider).json() if x['id']==rid)['pickup_pin']
     assert action('start',driver,{'pin':pin}).status_code == 200
     assert c.get(f'/trips/{rid}/track',headers=outsider).status_code == 404
     assert c.get(f'/trips/{rid}/track',headers=admin).json()['state'] == 'waiting'

@@ -37,6 +37,20 @@ def live_html():
     swap('const API_BASE = "http://127.0.0.1:8000";', 'const API_BASE = "";')
     swap('const result = await call("/bookings/", {', 'const result = await call("/trips/match", {')
     swap('vehicle_id: p.vehicleId,', 'vehicle_type: LiveTrip.vehicleType(p.vehicleId),')
+    swap('ride_type: p.rideType,', 'ride_type: p.rideType, route_mode: p.routeMode,')
+    swap('  async submit(e){\n   e.preventDefault();if(this.sending)return;',
+         '  async submit(e,routeChoice){\n   e.preventDefault();if(this.sending)return;')
+    swap("vehicleId:vehicle.id,pickup,drop,date:$('#bDate').value,time:$('#bTime').value,",
+         "vehicleId:vehicle.id,pickup,drop,routeMode:routeChoice?.mode,date:routeChoice?.day||$('#bDate').value,time:routeChoice?.time||$('#bTime').value,")
+    swap('Confirm booking →</button>', 'Confirm booking without a route choice →</button>')
+    swap('rideType: b.ride_type,', 'rideType: b.ride_type, routeName: b.route_name,')
+    swap('${esc(b.driverName)} · ${esc(b.rideType||"Economy")} ·',
+         '${esc(b.driverName)} · ${esc(b.rideType||"Economy")}${b.routeName ? ` · ${esc(b.routeName)}` : ""} ·')
+    swap('${esc(b.driverName)} · ${esc(b.rideType)}',
+         '${esc(b.driverName)} · ${esc(b.rideType)}${b.routeName ? ` · ${esc(b.routeName)}` : ""}')
+    swap('<p>Destination: ${esc(b.destination)}</p>',
+         '<p>Destination: ${esc(b.destination)}</p>${b.route_name?`<p>Booked route: ${esc(b.route_name)}</p>`:""}')
+
     swap('const rows = await call("/bookings/my-bookings");', 'const rows = await call("/trips/list/rider");')
     swap('vehicleId: b.vehicle_id,', 'vehicleId: b.vehicle_id, pickupPin: b.pickup_pin, pinLocked: b.pin_locked, managed: b.managed,')
     swap('return API.driverCall("/bookings/requests");', 'return API.driverCall("/trips/list/driver");')
