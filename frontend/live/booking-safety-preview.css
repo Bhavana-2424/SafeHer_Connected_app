@@ -9,3 +9,11 @@
 #page-booking[data-bsp-fallback="hidden"] #formBooking > :is(.vehicle-heading,#fareGrid,#tierDescription,#vehicleOptions,#basisHelp,#womenNote,.fleet-payment,#bkErr,button[type="submit"]){display:none}
 #page-booking[data-bsp-fallback="hidden"] > .two-col > div:has(#sumRows){display:none!important}
 #page-booking[data-bsp-fallback="hidden"] > .two-col{grid-template-columns:minmax(0,1fr)}
+
+/* Reuse the fleet's illustrated rows inside an expandable picker in the review. */
+#bspBookingReview .bsp-vehicle-toggle{display:flex;align-items:center;justify-content:space-between;text-align:left;cursor:pointer;min-height:44px}
+#bspBookingReview .bsp-vehicle-toggle[aria-expanded="true"] span:last-child{transform:rotate(180deg)}
+#bspBookingReview .bsp-vehicle-list:not([hidden]){display:grid;gap:8px;max-height:min(39vh,320px);overflow:auto;overscroll-behavior:contain;padding:4px;margin-bottom:4px;scrollbar-gutter:stable}
+#bspBookingReview .bsp-vehicle-list .vehicle-row:disabled{opacity:.72}
+#bspBookingReview .bsp-vehicle-list .vehicle-row:focus-visible,#bspBookingReview .bsp-vehicle-toggle:focus-visible{outline:2px solid #ff92d7;outline-offset:2px}
+#bspBookingReview #bspReviewRetry:not([hidden]){justify-self:start}

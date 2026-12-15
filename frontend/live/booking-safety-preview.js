@@ -69,17 +69,20 @@
   const currency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
   let reviewBusy=false;
   review.addEventListener('cancel',event=>{if(reviewBusy)event.preventDefault();});
-  async function reviewBooking(selected,origin,destination){
+  function reviewBooking(selected,origin,destination){
     if(review.open||Booking.sending||pickup.value.trim()!==origin||drop.value.trim()!==destination)return;
     DemoClock.fill();
     review.innerHTML=`<div class="ops-dialog-head"><h2 id="bspReviewTitle">${i18n('Review booking','ಬುಕಿಂಗ್ ಪರಿಶೀಲಿಸಿ')}</h2><button type="button" id="bspReviewClose" class="btn btn-ghost btn-sm">${i18n('Back','ಹಿಂದೆ')}</button></div>
       <strong id="bspReviewRoute"></strong><p class="ops-meta" id="bspReviewTrip"></p><p class="ops-meta" id="bspReviewDetails"></p>
       <form id="bspReviewForm" class="bsp-review-form"><label for="bspReviewTier">${i18n('Ride category','ಸವಾರಿಯ ವರ್ಗ')}</label><select id="bspReviewTier" class="input"></select>
       <p class="ops-meta" id="bspReviewCategoryNote" hidden></p>
-      <label for="bspReviewVehicle">${i18n('Vehicle','ವಾಹನ')}</label><select id="bspReviewVehicle" class="input" required></select>
+      <label id="bspReviewVehicleLabel" for="bspReviewVehicle">${i18n('Vehicle','ವಾಹನ')}</label>
+      <button id="bspReviewVehicle" type="button" class="input bsp-vehicle-toggle" aria-labelledby="bspReviewVehicleLabel bspReviewVehicleText" aria-expanded="false" aria-controls="bspReviewVehicleList"><span id="bspReviewVehicleText"></span><span aria-hidden="true">▾</span></button>
+      <div id="bspReviewVehicleList" class="bsp-vehicle-list" role="group" aria-labelledby="bspReviewVehicleLabel" hidden></div>
       <label for="bspReviewFor">${i18n('Booking for','ಯಾರಿಗಾಗಿ ಬುಕಿಂಗ್')}</label><select id="bspReviewFor" class="input" required><option value="">${i18n('Choose one','ಆಯ್ಕೆಮಾಡಿ')}</option><option value="self">${i18n('Myself','ನನಗಾಗಿ')}</option><option value="other">${i18n('Someone else','ಬೇರೆಯವರಿಗಾಗಿ')}</option></select>
       <label for="bspReviewPay">${i18n('Payment preference','ಪಾವತಿ ಆದ್ಯತೆ')}</label><select id="bspReviewPay" class="input" required></select>
       <p class="ops-meta" id="bspReviewFare" aria-live="polite"></p><p class="ops-error" id="bspReviewError" role="alert"></p>
+      <button id="bspReviewRetry" type="button" class="btn btn-ghost btn-sm" hidden>${i18n('Retry availability','ಲಭ್ಯತೆ ಮರುಪರಿಶೀಲಿಸಿ')}</button>
       <button id="bspReviewConfirm" type="submit" class="btn btn-primary" disabled>${i18n('Confirm booking','ಬುಕಿಂಗ್ ದೃಢೀಕರಿಸಿ')}</button></form>`;
     const get=id=>review.querySelector(`#${id}`), form=get('bspReviewForm'), tier=get('bspReviewTier'), vehicle=get('bspReviewVehicle');
     const pay=get('bspReviewPay'), bookedFor=get('bspReviewFor'), payField=$id('bPay');
@@ -93,36 +96,84 @@
     for(const [id,kind] of Object.entries(DemoFleet.kinds))tier.add(new Option(kind.name,id));
     tier.value=Booking.ride;bookedFor.value=$id('bFor').value;
     close.onclick=()=>{if(!reviewBusy)review.close();};
-    let rateByType=null;
-    const choices=()=>DemoFleet.vehicles.filter(v=>v.group===tier.value&&v.seats>=seats);
-    const rateFor=v=>v&&rateByType?.[LiveTrip.vehicleType(v.id)];
+    const list=get('bspReviewVehicleList'), vehicleText=get('bspReviewVehicleText'), retry=get('bspReviewRetry');
+    let rateByType={}, rateState='loading', selectedVehicle='';
+    const choices=()=>DemoFleet.vehicles.filter(v=>v.group===tier.value);
+    const rateFor=v=>v&&v.seats>=seats&&rateState==='ready'?rateByType[LiveTrip.vehicleType(v.id)]:null;
+    const active=()=>review.open&&get('bspReviewForm')===form;
+    function showVehicles(open){
+      list.hidden=!open;vehicle.setAttribute('aria-expanded',String(open));
+      if(open)list.scrollTop=0;
+    }
     function refreshFare(){
-      const rate=rateFor(choices().find(v=>v.id===vehicle.value));
+      const current=choices().find(v=>v.id===selectedVehicle), rate=rateFor(current);
       confirm.disabled=reviewBusy||rate==null;
+      vehicleText.textContent=current?.name||i18n('Choose a vehicle','ವಾಹನ ಆಯ್ಕೆಮಾಡಿ');
       fare.textContent=rate!=null?`${i18n('Estimated fare','ಅಂದಾಜು ದರ')}: ${currency.format(rate*selected.distance)} · ${i18n('Matched fare saved at booking.','ಬುಕಿಂಗ್ ಸಮಯದಲ್ಲಿ ದರವನ್ನು ಉಳಿಸಲಾಗುತ್ತದೆ.')}`:
-        rateByType==null?i18n('Checking driver availability…','ಚಾಲಕರ ಲಭ್ಯತೆ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…'):i18n('No online approved driver for this vehicle. Try another vehicle or category.','ಈ ವಾಹನಕ್ಕೆ ಆನ್‌ಲೈನ್‌ನಲ್ಲಿ ಅನುಮೋದಿತ ಚಾಲಕರು ಇಲ್ಲ. ಬೇರೆ ವಾಹನ ಅಥವಾ ವರ್ಗ ಆಯ್ಕೆಮಾಡಿ.');
+        rateState==='loading'?i18n('Checking driver availability…','ಚಾಲಕರ ಲಭ್ಯತೆ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…'):
+        rateState!=='ready'?'':
+        !choices().some(v=>v.seats>=seats)?i18n('No vehicle in this category has enough seats. Try another category.','ಈ ವರ್ಗದಲ್ಲಿ ಸಾಕಷ್ಟು ಆಸನಗಳಿರುವ ವಾಹನಗಳಿಲ್ಲ. ಬೇರೆ ವರ್ಗವನ್ನು ಆರಿಸಿ.'):
+        i18n('No approved driver is available for this category and pickup time. Try another category.','ಈ ವರ್ಗ ಮತ್ತು ಪಿಕಪ್ ಸಮಯಕ್ಕೆ ಅನುಮೋದಿತ ಚಾಲಕರು ಲಭ್ಯವಿಲ್ಲ. ಬೇರೆ ವರ್ಗವನ್ನು ಆರಿಸಿ.');
     }
     function refreshVehicles(preferred){
       const note=get('bspReviewCategoryNote');
       note.hidden=tier.value!=='women+';note.textContent=$id('womenNote').textContent;
-      vehicle.replaceChildren();const options=choices();
-      for(const v of options)vehicle.add(new Option(`${v.name}${rateByType&&rateFor(v)==null?i18n(' · Unavailable',' · ಲಭ್ಯವಿಲ್ಲ'):''}`,v.id));
-      vehicle.value=options.some(v=>v.id===preferred&&rateFor(v)!=null)?preferred:(options.find(v=>rateFor(v)!=null)?.id||options[0]?.id||'');
+      const options=choices();
+      selectedVehicle=options.find(v=>v.id===preferred&&rateFor(v)!=null)?.id||options.find(v=>rateFor(v)!=null)?.id||'';
+      list.replaceChildren();
+      for(const v of options){
+        const rate=rateFor(v), enough=v.seats>=seats;
+        const status=!enough?i18n('Too few seats','ಆಸನಗಳು ಸಾಲುವುದಿಲ್ಲ'):
+          rate!=null?`${currency.format(rate)}/km`:
+          rateState==='ready'?i18n('No driver available','ಚಾಲಕರು ಲಭ್ಯವಿಲ್ಲ'):
+          rateState==='loading'?i18n('Checking availability…','ಲಭ್ಯತೆಯನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…'):i18n('Availability not checked','ಲಭ್ಯತೆಯನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ');
+        const button=document.createElement('button');button.type='button';button.className='vehicle-row';button.dataset.reviewVehicle=v.id;
+        button.setAttribute('aria-pressed',String(v.id===selectedVehicle));button.disabled=reviewBusy||rate==null;
+        button.innerHTML=`<span class="vehicle-art">${DemoFleet.portrait(v,v.group)}</span><span class="vehicle-body"><strong>${esc(v.name)}</strong><small>${esc(v.info)} · ${v.seats} ${i18n(v.seats===1?'seat':'seats','ಆಸನಗಳು')}</small><small>${esc(status)}</small></span>${rate!=null?`<span class="vehicle-price"><strong>${currency.format(rate*selected.distance)}</strong><small>${i18n('Estimate','ಅಂದಾಜು')}</small></span>`:''}`;
+        button.onclick=()=>{
+          if(reviewBusy||rate==null)return;
+          selectedVehicle=v.id;
+          for(const row of list.children)row.setAttribute('aria-pressed',String(row===button));
+          refreshFare();showVehicles(false);vehicle.focus();
+        };
+        list.append(button);
+      }
       refreshFare();
     }
-    tier.onchange=()=>refreshVehicles();vehicle.onchange=refreshFare;
-    review.showModal();refreshVehicles(Booking.vehicleId);
+    async function loadAvailability(){
+      if(!day||!time){
+        rateState='error';refreshVehicles();
+        error.textContent=i18n('Set a pickup date and time in Book a ride, then reopen this review.','ಸವಾರಿಯ ದಿನಾಂಕ ಮತ್ತು ಸಮಯವನ್ನು ನಮೂದಿಸಿ ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ.');return;
+      }
+      const preferred=selectedVehicle||Booking.vehicleId;
+      rateState='loading';retry.hidden=true;error.textContent='';refreshVehicles(preferred);
+      try{
+        const slot=new URLSearchParams({date:day,clock:time.slice(0,5)});
+        const rates=await API.driverCall(`/trips/rates?${slot}`);
+        // A request from a dismissed review must not overwrite a later one.
+        if(active()){rateByType=rates;rateState='ready';refreshVehicles(preferred);}
+      }catch(e){
+        if(!active())return;
+        rateState='error';refreshVehicles();
+        error.textContent=e.status===401?i18n('Sign in again to check driver availability.','ಚಾಲಕರ ಲಭ್ಯತೆ ಪರಿಶೀಲಿಸಲು ಮತ್ತೆ ಸೈನ್ ಇನ್ ಮಾಡಿ.'):
+          i18n('Could not check driver availability. Retry to see which vehicles are available.','ಚಾಲಕರ ಲಭ್ಯತೆಯನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.');
+        retry.hidden=e.status===401;
+      }
+    }
+    tier.onchange=()=>{refreshVehicles();showVehicles(true);};
+    vehicle.onclick=()=>showVehicles(list.hidden);
+    review.onkeydown=event=>{if(event.key==='Escape'&&!list.hidden){event.preventDefault();showVehicles(false);vehicle.focus();}};
+    retry.onclick=()=>{vehicle.focus();loadAvailability();};
+    review.showModal();loadAvailability();
     form.onsubmit=async event=>{
       event.preventDefault();if(reviewBusy||confirm.disabled)return;
       error.textContent='';
-      if(!seats||!day||!time){
-        error.textContent=i18n('Set a pickup date and time in Book a ride, then reopen this review.','ಸವಾರಿಯ ದಿನಾಂಕ ಮತ್ತು ಸಮಯವನ್ನು ನಮೂದಿಸಿ ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ.');return;
-      }
       if(pickup.value.trim()!==origin||drop.value.trim()!==destination||Number($id('bSeats').value)!==seats){
         error.textContent=i18n('Trip details changed. Go back and confirm a route again.','ವಿವರಗಳು ಬದಲಾಗಿವೆ. ಹಿಂದಿರುಗಿ ಮತ್ತೆ ಮಾರ್ಗವನ್ನು ದೃಢೀಕರಿಸಿ.');return;
       }
       reviewBusy=true;confirm.disabled=close.disabled=tier.disabled=vehicle.disabled=bookedFor.disabled=pay.disabled=true;
-      Booking.ride=tier.value;Booking.vehicleId=vehicle.value;$id('bFor').value=bookedFor.value;payField.value=pay.value;
+      showVehicles(false);
+      Booking.ride=tier.value;Booking.vehicleId=selectedVehicle;$id('bFor').value=bookedFor.value;payField.value=pay.value;
       try{
         // Use the existing submit workflow (including rider declaration, matching and errors).
         await Booking.submit({preventDefault(){},target:bookingForm},{mode:selected.mode,day,time});
@@ -132,14 +183,7 @@
         if(review.open){Booking.list(true);Booking.summary();refreshFare();}
       }
     };
-    try{
-      const slot=new URLSearchParams({date:day,clock:time.slice(0,5)});
-      const rates=await API.driverCall(`/trips/rates?${slot}`);
-      // Requests from a dismissed review must not overwrite a later one.
-      if(review.open&&get('bspReviewForm')===form){rateByType=rates;refreshVehicles(vehicle.value||Booking.vehicleId);}
-    }catch{
-      if(review.open&&get('bspReviewForm')===form){rateByType={};refreshVehicles();error.textContent=i18n('Could not check available drivers. Go back and try again.','ಚಾಲಕರ ಲಭ್ಯತೆ ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.');}
-    }
+
   }
 
   // Recalculate only when an endpoint changes. This doesn't submit the form or change any field.

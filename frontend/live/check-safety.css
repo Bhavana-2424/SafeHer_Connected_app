@@ -77,7 +77,7 @@
 :is(#page-safety,#bspInline) .cs-mini-caption{padding:5px 5px;background:#fff9ff;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;align-items:center;color:#65506a;line-height:1.25;font-size:10px}
 :is(#page-safety,#bspInline) .cs-mini-key{display:inline-flex;align-items:center;white-space:nowrap;gap:3px}
 :is(#page-safety,#bspInline) .cs-mini-key i{display:inline-block;width:7px;height:7px;background:#27203f;border-radius:50%}
-:is(#page-safety,#bspInline) .cs-mini-key.cs-end-key i{border-radius:1px;background:#9f285c;transform:rotate(45deg)}
+:is(#page-safety,#bspInline) .cs-mini-key.cs-end-key i{background:#9f285c}
 :is(#page-safety,#bspInline) .cs-quick-stats{gap:4px;margin:0}
 :is(#page-safety,#bspInline) .cs-quick-stats>div{padding:5px;border:1px solid #ecdeea;background:#fff;overflow-wrap:anywhere}
 :is(#page-safety,#bspInline) .cs-quick-stats dt{font-size:9.5px;line-height:1.23}:is(#page-safety,#bspInline) .cs-quick-stats dd{font-size:12px;line-height:1.26}
@@ -116,3 +116,5 @@
 #page-safety .sh-facility-card button{padding:4px 7px;margin:7px 0 0;width:auto;border-radius:5px;font-size:11px}
 #page-safety .sh-facility-marker{display:grid;place-items:center;color:white;font:800 11px system-ui,sans-serif;border:2px solid white;border-radius:50%;box-shadow:0 1px 6px #0005;background:#46347c}
 #page-safety .sh-hospital{background:#97374c}
+
+#page-safety .cs-map-pin-note{margin:6px 0 10px}
