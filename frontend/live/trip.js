@@ -79,9 +79,12 @@ const LiveTrip = (() => {
     clearInterval(old.timer);
   }
   function gpsId(){return gps?.id??null;}
-  function gpsMessage(session,msg){session.message=msg;const el=$(`#opsDriverGps${session.id}`);if(el)el.textContent=msg;}
+  function gpsMessage(session,msg){
+    session.message=msg;
+    for(const el of [$(`#opsDriverGps${session.id}`),dialogState?.id===session.id?$('#opsTrackDriverGps'):null])if(el&&el.textContent!==msg)el.textContent=msg;
+  }
   function startGPS(id){
-    if(!navigator.geolocation||!window.isSecureContext){toast('GPS requires location permission and HTTPS (or localhost).','err');return;}
+    if(!navigator.geolocation||!window.isSecureContext){const msg='GPS requires location permission and HTTPS (or localhost).';gpsMessage({id},msg);toast(msg,'err');return;}
     stopGPS();
     const g=gps={id,watch:null,latest:null,lastAt:0,token:Store.token(),timer:null,sending:false,message:''};
     gpsMessage(g,'Waiting for location permission and a fresh GPS fix…');
@@ -95,7 +98,11 @@ const LiveTrip = (() => {
       catch(e){if(g===gps){gpsMessage(g,e.message);if([401,404,409].includes(e.status))stopGPS();}}
       finally{g.sending=false;}
     }
-    g.watch=navigator.geolocation.watchPosition(p=>{g.latest=p;},e=>gpsMessage(g,`GPS unavailable: ${e.message}. Check permission and tap Retry GPS.`),{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+    g.watch=navigator.geolocation.watchPosition(p=>{g.latest=p;},e=>{
+      const msg=e.code===1?'Location permission is blocked. Allow location for this site and in your device settings, then tap Retry GPS.':
+        'The browser could not get a location. Turn on device location, keep this window visible, and tap Retry GPS.';
+      gpsMessage(g,msg);
+    },{enableHighAccuracy:true,maximumAge:0,timeout:15000});
     g.timer=setInterval(transmit,5000);
   }
   async function end(id){
@@ -116,6 +123,8 @@ const LiveTrip = (() => {
     const ctx=open('Emergency contacts',`<p class="ops-meta" id="opsHelplineLog" role="status">Recording this helpline selection…</p><div class="ops-row"><a class="btn btn-primary" href="tel:${number}">Open phone dialler · ${number}</a>${['driver','rider'].includes(side)?btn('Back to safety tools',`LiveTrip.safety(${id},'${side}')`):''}</div><p class="ops-meta">For real emergencies only. The app cannot confirm a call was placed or answered.</p>`,'helpline',id,side);
     api(T(id,'helpline'),'POST',{number}).then(()=>{if(ctx===dialogState)$('#opsHelplineLog').textContent='Helpline selection logged. No call has been placed by SafeHer.';}).catch(()=>{if(ctx===dialogState)$('#opsHelplineLog').textContent='Could not log the tap. Your phone dialler is still available below.';});
   }
+  const isFresh=t=>t.state==='live'||t.state==='off_route';
+  const vehicleArtwork='<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M5 15v3m14-3v3M5 11l1.7-5h10.6l1.7 5M4 11h16v6H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 14h2m6 0h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   function draw(host,t){
     if(!t.last&&!t.plan?.length)return;
     host.hidden=false;
@@ -133,47 +142,75 @@ const LiveTrip = (() => {
         const pin=L.divIcon({className:'ops-route-pin',html:`<span style="background:${color}">${letter}</span>`,iconSize:[22,22],iconAnchor:[11,11]});
         L.marker(point,{icon:pin,title:label,keyboard:false,zIndexOffset:400}).addTo(map).bindTooltip(label);
       }
-      mapInfo={host,map,path,plan,marker:null};
+      mapInfo={host,map,path,plan,marker:null,follow:false};
+      map.on('dragstart',()=>{if(mapInfo?.map===map){mapInfo.follow=false;refreshFollowUi();}});
       if(plan.getBounds().isValid())fitSharedRoute();else map.setView(t.last,15);
     }
+    mapInfo.state=t.state;
     mapInfo.path.setLatLngs(t.path||[]);
     if(t.last){
-      if(!mapInfo.marker)mapInfo.marker=L.circleMarker(t.last,{radius:8,color:'#fff',weight:2,fillOpacity:1,fillColor:'#c73474',className:'ops-location-fix'}).addTo(mapInfo.map);
-      else mapInfo.marker.setLatLng(t.last);
-      // Keep the requested route in view. A stale or distant fix must not take the camera away.
-      if(!t.plan?.length&&!mapInfo.map.getBounds().pad(-0.10).contains(t.last))mapInfo.map.panTo(t.last,{animate:false});
+      if(!mapInfo.marker){
+        const icon=L.divIcon({className:'ops-vehicle-marker',html:vehicleArtwork,iconSize:[32,32],iconAnchor:[16,16]});
+        mapInfo.marker=L.marker(t.last,{icon,zIndexOffset:600}).addTo(mapInfo.map).bindTooltip('Vehicle position');
+      }else if(!mapInfo.marker.getLatLng().equals(L.latLng(t.last)))mapInfo.marker.setLatLng(t.last);
+      const fresh=isFresh(t), title=fresh?'Vehicle · latest GPS position':'Vehicle · last known position (GPS not current)';
+      const el=mapInfo.marker.getElement();
+      el?.classList.toggle('ops-vehicle-stale',!fresh);el?.setAttribute('aria-label',title);
+      mapInfo.marker.setTooltipContent(title);
+      // Follow centers each fresh fix. Route view keeps the planned path in frame.
+      if(mapInfo.follow&&fresh){
+        if(!mapInfo.map.getCenter().equals(L.latLng(t.last)))mapInfo.map.panTo(t.last,{animate:false});
+      }else if(!t.plan?.length&&!mapInfo.map.getBounds().pad(-0.10).contains(t.last))mapInfo.map.panTo(t.last,{animate:false});
     }
   }
   function fitSharedRoute(){
     if(!mapInfo?.plan.getBounds().isValid())return;
+    mapInfo.follow=false;
     const bounds=mapInfo.plan.getBounds();
     mapInfo.map.fitBounds(bounds,{padding:[30,30],maxZoom:16,animate:false});
+    refreshFollowUi();
   }
   function mapTools(prefix){
-    return `<div id="${prefix}Tools" hidden><p id="${prefix}Route" class="ops-meta" hidden>A: Pickup · B: Destination · Purple dashes: Planned route · Green: Travelled path · Pink dot: Latest fix</p><p id="${prefix}MapNotice" class="ops-meta" hidden></p><div class="ops-row"><button id="${prefix}Fit" type="button" class="btn btn-ghost btn-sm" hidden>Full route</button><button id="${prefix}Last" type="button" class="btn btn-ghost btn-sm" hidden>Show last fix</button></div></div>`;
+    return `<div id="${prefix}Tools" hidden><p id="${prefix}Route" class="ops-meta" hidden>A: Pickup · B: Destination · Purple dashes: Planned route · Green: Travelled path · Vehicle icon: GPS position</p><p id="${prefix}MapNotice" class="ops-meta" hidden></p><div class="ops-row"><button id="${prefix}Fit" type="button" class="btn btn-ghost btn-sm" hidden>Full route</button><button id="${prefix}Last" type="button" class="btn btn-ghost btn-sm" hidden>Show last fix</button></div><p id="${prefix}FollowStatus" class="ops-meta ops-follow-status" role="status" hidden></p></div>`;
+  }
+  function refreshFollowUi(){
+    if(!mapInfo)return;
+    const prefix=mapInfo.host.id==='opsViewerMap'?'opsViewer':'opsTrack', control=$(`#${prefix}Last`), note=$(`#${prefix}FollowStatus`);
+    if(!control||!note)return;
+    const fresh=isFresh(mapInfo), following=mapInfo.follow;
+    control.textContent=fresh?(following?'Stop following':'Follow vehicle'):'Show last fix';
+    if(fresh)control.setAttribute('aria-pressed',String(following));else control.removeAttribute('aria-pressed');
+    note.hidden=!following;
+    const message=fresh?'Following vehicle · the map centers on each new GPS update.':'Follow paused · waiting for a fresh driver GPS update.';
+    if(note.textContent!==message)note.textContent=message;
   }
   function wireMapTools(prefix){
     $(`#${prefix}Fit`).onclick=fitSharedRoute;
-    $(`#${prefix}Last`).onclick=()=>{if(mapInfo?.marker)mapInfo.map.setView(mapInfo.marker.getLatLng(),16,{animate:false});};
+    $(`#${prefix}Last`).onclick=()=>{
+      if(!mapInfo?.marker)return;
+      if(isFresh(mapInfo)&&mapInfo.follow){mapInfo.follow=false;refreshFollowUi();return;}
+      mapInfo.follow=isFresh(mapInfo);mapInfo.map.setView(mapInfo.marker.getLatLng(),16,{animate:false});refreshFollowUi();
+    };
   }
   function updateMapTools(prefix,t){
     const hasPlan=(t.plan?.length||0)>1;
-    $(`#${prefix}Tools`).hidden=!(hasPlan||t.last);
+    $(`#${prefix}Tools`).hidden=false;
     $(`#${prefix}Route`).hidden=!hasPlan;
     for(const [suffix,show] of [['Fit',hasPlan],['Last',!!t.last]]){
       const control=$(`#${prefix}${suffix}`);control.hidden=!show;
       // The shared .btn rule sets display explicitly even when the HTML hidden attribute is present.
       control.style.display=show?'':'none';
     }
+    refreshFollowUi();
     const notes=[];
-    if(t.state==='disconnected'||t.state==='delayed')notes.push('No recent GPS update. The last fix is not the vehicle’s current position.');
-    else if(!t.last)notes.push('Waiting for the driver’s first GPS fix. The dashed line is the planned route only.');
-    if(t.last&&L.latLng(t.last).distanceTo(L.latLng(12.9716,77.5946))>4100)notes.push('The last fix is outside the detailed central Bengaluru map.');
-    else if(hasPlan&&t.last&&!mapInfo?.map.getBounds().contains(t.last))notes.push('The last fix is outside this view. Tap Show last fix to locate it.');
+    if(!t.last)notes.push('No driver GPS position received yet. The vehicle appears after the driver’s first location update.');
+    else if(!isFresh(t))notes.push('GPS has not updated recently. The grey vehicle icon is the last known position, not live.');
+    if(t.last&&L.latLng(t.last).distanceTo(L.latLng(12.9716,77.5946))>4100)notes.push('The vehicle’s GPS point is outside the detailed central Bengaluru map. You can still follow the vehicle icon, but streets may not appear. Tap Full route to return to the planned ride if shared.');
+    else if(hasPlan&&t.last&&!mapInfo?.map.getBounds().contains(t.last))notes.push(isFresh(t)?'The vehicle is outside this view. Tap Follow vehicle to locate it.':'The last fix is outside this view. Tap Show last fix to locate it.');
     const note=$(`#${prefix}MapNotice`);note.textContent=notes.join(' ');note.hidden=!notes.length;
   }
   async function track(id, side){
-    const ctx=open('Track live',`<p id="opsTrackPeople" class="ops-meta"></p><p class="ops-metric" id="opsTrackStatus" role="status">Loading vehicle location…</p><div class="ops-map" id="opsTrackMap" hidden></div>${mapTools('opsTrack')}<p class="sh-context-hint">Zoom in for side streets, paths, places and buildings. Central Bengaluru only.</p><div class="ops-row">${['rider','driver'].includes(side)?btn('Share live location',`LiveTrip.share(${id},'${side}')`):''}${side==='driver'?btn('Retry GPS',`LiveTrip.startGPS(${id})`):''}</div>`,'track',id,side);
+    const ctx=open('Track live',`<p id="opsTrackPeople" class="ops-meta"></p><p class="ops-metric" id="opsTrackStatus" role="status">Loading vehicle location…</p><div class="ops-map" id="opsTrackMap" hidden></div>${mapTools('opsTrack')}${side==='driver'?`<p id="opsTrackDriverGps" class="ops-meta" role="status">${esc(gps?.id===id?gps.message:'Tap Retry GPS, allow location when prompted, and keep this window visible.')}</p>`:''}<p class="sh-context-hint">Zoom in for side streets, paths, places and buildings. Central Bengaluru only.</p><div class="ops-row">${['rider','driver'].includes(side)?btn('Share live location',`LiveTrip.share(${id},'${side}')`):''}${side==='driver'?btn('Retry GPS',`LiveTrip.startGPS(${id})`):''}</div>`,'track',id,side);
     wireMapTools('opsTrack');
     await refreshMap(ctx);
   }
@@ -204,20 +241,15 @@ const LiveTrip = (() => {
     const whatsapp=new URL('https://wa.me/');whatsapp.searchParams.set('text',message);
     const gmail=new URL('https://mail.google.com/mail/');
     for(const [key,value] of Object.entries({view:'cm',fs:'1',su:title,body:message}))gmail.searchParams.set(key,value);
-    const apple=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-    const sms=`sms:${apple?'&':'?'}body=${encodeURIComponent(message)}`;
     const host=$('#opsShareActions');
-    for(const [label,url,external] of [['WhatsApp',whatsapp.href,true],['Gmail',gmail.href,true],['SMS / Messages',sms,false]]){
-      const a=document.createElement('a');a.className='btn btn-ghost btn-sm';a.href=url;a.textContent=label;
-      if(external){a.target='_blank';a.rel='noopener noreferrer';}
-      host.append(a);
-    }
-    if(typeof navigator.share==='function'){
-      const app=document.createElement('button');app.type='button';app.className='btn btn-ghost btn-sm';app.textContent='Other apps';
-      app.onclick=()=>navigator.share({title,url:link.href}).catch(e=>{
-        if(e.name!=='AbortError'&&$('#opsShareFeedback'))$('#opsShareFeedback').textContent='Use Copy link to send it from another app.';
-      });
-      host.append(app);
+    const icons={
+      WhatsApp:`<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.05 2a9.65 9.65 0 0 0-8.36 14.46L2.4 21.6l5.2-1.36A9.65 9.65 0 1 0 12.05 2Zm0 1.86a7.79 7.79 0 1 1-3.88 14.55l-.33-.2-2.85.75.76-2.8-.22-.35a7.79 7.79 0 0 1 6.52-11.95Z"/><path fill="currentColor" d="M9.35 7.7c-.2-.44-.37-.45-.55-.46h-.44c-.16 0-.4.06-.6.29-.2.23-.8.78-.8 1.9 0 1.11.82 2.19.94 2.34.11.15 1.61 2.54 3.95 3.45 1.94.76 2.33.58 2.75.54.42-.04 1.36-.56 1.56-1.1.2-.54.2-1 .14-1.1-.06-.1-.22-.16-.46-.28-.24-.11-1.4-.69-1.62-.77-.22-.08-.38-.11-.54.12-.16.23-.62.77-.76.93-.14.15-.28.17-.52.05-.24-.11-1-.37-1.9-1.17-.7-.62-1.18-1.38-1.32-1.61-.14-.24-.01-.36.1-.48.11-.11.24-.27.36-.4.12-.14.16-.23.24-.39.08-.15.04-.29-.02-.4-.06-.12-.52-1.28-.7-1.46Z"/></svg>`,
+      Gmail:`<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285f4" d="M2 7.5v11a1.5 1.5 0 0 0 1.5 1.5H6V10.5z"/><path fill="#34a853" d="M22 7.5v11a1.5 1.5 0 0 1-1.5 1.5H18v-9.5z"/><path fill="#ea4335" d="M6 5.3v5.2l6 4.5 6-4.5V5.3l-6 4.5z"/><path fill="#c5221f" d="M2 7.5V6a2 2 0 0 1 3.2-1.6l.8.9v5.2z"/><path fill="#fbbc04" d="M22 7.5V6a2 2 0 0 0-3.2-1.6l-.8.9v5.2z"/></svg>`
+    };
+    for(const [label,url] of [['WhatsApp',whatsapp.href],['Gmail',gmail.href]]){
+      const a=document.createElement('a');a.className=`btn ops-share-icon ops-share-${label.toLowerCase()}`;
+      a.href=url;a.setAttribute('aria-label',label);a.title=label;a.innerHTML=icons[label];
+      a.target='_blank';a.rel='noopener noreferrer';host.append(a);
     }
   }
   async function makeShare(id){
@@ -227,7 +259,10 @@ const LiveTrip = (() => {
     try{
       const data=await api(T(id,'share'),'POST',{include_route});if(ctx!==dialogState)return;
       const link=new URL('/app/',location.origin);link.hash=`share=${data.token}`;
-      const host=$('#opsShareResult');host.innerHTML='<input class="input" readonly aria-label="Share URL" id="opsShareLink"><div id="opsShareActions" class="ops-row"></div><p class="ops-meta" id="opsShareFeedback"></p>';
+      const host=$('#opsShareResult');host.innerHTML='<input class="input" readonly aria-label="Share URL" id="opsShareLink"><div id="opsShareActions" class="ops-row"></div><p class="ops-meta" id="opsShareFeedback"></p><p class="ops-meta ops-share-local" id="opsShareLocal" hidden></p>';
+      if(['127.0.0.1','localhost','[::1]'].includes(link.hostname)){
+        const note=$('#opsShareLocal');note.textContent='Local test link: works only on the computer running SafeHer. To share to a phone, open SafeHer on a hosted HTTPS address and create a new link.';note.hidden=false;
+      }
       $('#opsShareLink').value=link.href;$('#opsShareFeedback').textContent=`${data.include_route?'Location + route link':'Location-only link'}. Expires at ${fmt(data.expires_at)} or when the ride ends. Choose your recipient and send from the app; SafeHer does not send automatically.`;
       const copy=document.createElement('button');copy.type='button';copy.className='btn btn-ghost btn-sm';copy.type='button';copy.textContent='Copy link';copy.onclick=async()=>{
         try{await navigator.clipboard.writeText(link.href);$('#opsShareFeedback').textContent='Link copied.';}catch{$('#opsShareLink')?.select();}

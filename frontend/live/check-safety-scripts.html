@@ -77,7 +77,7 @@ const SafeHerRouteData=(()=>{
  return {bundle,getRisk,calculate};
 })();
 
-let SafeHerRoadMap;
+let SafeHerRoadMap, SafeHerBookingCards;
 function openSafeHerRouteMap() {
   if(!SafeHerRoadMap) SafeHerRoadMap = makeSafeHerRouteMap();
   requestAnimationFrame(()=>SafeHerRoadMap.invalidateSize());
@@ -105,7 +105,7 @@ for(const [name,[lat,lon]] of Object.entries(PLACES)){
  if(name==='Central Bengaluru')continue;
  L.marker([lat,lon], {interactive:false,keyboard:false,icon:L.divIcon({className:'place-label',html:name,iconSize:[110,16],iconAnchor:[55,8]})}).addTo(labels);
 }
-const pin = (latLng,color)=>L.circleMarker(latLng,{radius:7, color:'#fff',weight:2,fillColor:color,fillOpacity:1});
+const pin = (latLng,color)=>L.circleMarker(latLng,{radius:7, color:'#fff',weight:2,fillColor:color,fillOpacity:1,pane:'csRoutePins'});
 
 // Study area boundary
 
@@ -122,6 +122,7 @@ L.circle(CENTER, {
 
 const riskZones = L.layerGroup().addTo(map);
 const routeLines = L.layerGroup().addTo(map);
+const pinPane=map.createPane('csRoutePins');pinPane.style.zIndex='420';
 const markers = L.layerGroup().addTo(map);
 
 
@@ -254,7 +255,7 @@ async function findLocation(value) {
 
     const original=value.toLowerCase().trim();
     const key=original==='central bengaluru' ? original : original.replace(/,?\s+bengaluru$/,'').trim();
-    const alias={'mg road':'MG Road Metro Station','m g road':'MG Road Metro Station','cubbon':'Cubbon Park','vidhan soudha':'Vidhana Soudha','bengaluru':'Central Bengaluru','shantinagar':'Shantinagara TTMC','shanti nagar':'Shantinagara TTMC','shantinagara':'Shantinagara TTMC','shivajinagar':'Shivajinagar Bus Station','shivaji nagar':'Shivajinagar Bus Station'};
+    const alias={'mg road':'MG Road Metro Station','m g road':'MG Road Metro Station','cubbon':'Cubbon Park','vidhan soudha':'Vidhana Soudha','bengaluru':'Central Bengaluru','shantinagar':'Shantinagara TTMC','shanti nagar':'Shantinagara TTMC','shantinagara':'Shantinagara TTMC','shivajinagar':'Shivajinagar Bus Station','shivaji nagar':'Shivajinagar Bus Station','shivajainagr':'Shivajinagar Bus Station'};
     const canonical=alias[key]||Object.keys(PLACES).find(name=>name.toLowerCase()===key);
     if(!canonical)throw Error('Place not found offline. Choose a listed landmark, enter coordinates, or tap the map.');
     const [lat,lon]=PLACES[canonical];return {lat,lon};
@@ -359,8 +360,7 @@ function csSvg(tag, attrs={}){
  const e=document.createElementNS(csSvgNS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e;
 }
 function csFitMini(result){
- const a=result.endpoints?.origin,b=result.endpoints?.destination;
- const routePoints=result.routes.flatMap(r=>r.geometry).concat(a&&b?[a,b]:[]);
+ const routePoints=result.routes.flatMap(r=>r.geometry);
  if(!routePoints.length)return null;
  let north=-90,south=90,west=180,east=-180;
  for(const p of routePoints){north=Math.max(north,p.lat);south=Math.min(south,p.lat);west=Math.min(west,p.lon);east=Math.max(east,p.lon);}
@@ -381,22 +381,32 @@ function csFitMini(result){
    last=p;
   }
  }
- return {roads,xy,pathFor,a,b};
+ return {roads,xy,pathFor};
+}
+// Endpoint markers describe the drawn road route, not an off-road landmark centre.
+function csShowRoadEndpoints(route,endpoints){
+ if(!route)return;
+ markers.clearLayers();
+ const draw=(point,color,label,value)=>pin([point.lat,point.lon],color)
+  .bindPopup(csText('span',value?`${label} for ${value}`:label),{autoPan:false}).addTo(markers);
+ draw(route.geometry[0],'#27203f','Road start',endpoints?.originValue);
+ draw(route.geometry.at(-1),'#9f285c','Road end',endpoints?.destinationValue);
+}
+function csFitInteractiveRoutes(routes){
+ const bounds=L.latLngBounds([]);
+ for(const {line} of routes)bounds.extend(line.getBounds());
+ if(bounds.isValid())map.fitBounds(bounds,{padding:[32,32],maxZoom:17});
 }
 function csMiniFigure(route,fit,color){
  const fig=document.createElement('figure');fig.className='cs-mini-figure';
  const svg=csSvg('svg',{class:'cs-mini-map',viewBox:'0 0 240 142',role:'img','aria-label':`${routeNames[route.route_type]}: road route from start to destination`});
  if(fit){
   svg.append(csSvg('path',{d:fit.roads,fill:'none',stroke:'#a996ad','stroke-width':.76,'stroke-opacity':.62,'stroke-linejoin':'round'}));
-  const rawA=fit.a||route.geometry[0],rawB=fit.b||route.geometry.at(-1);
-  const snappedA=route.geometry[0],snappedB=route.geometry.at(-1);
-  for(const [endpoint,snapped] of [[rawA,snappedA],[rawB,snappedB]]){
-   const [x1,y1]=fit.xy(endpoint.lat,endpoint.lon),[x2,y2]=fit.xy(snapped.lat,snapped.lon);
-   if(Math.hypot(x2-x1,y2-y1)>1.1)svg.append(csSvg('line',{class:'cs-mini-snap',x1,y1,x2,y2,stroke:'#43374f','stroke-width':1.45,'stroke-dasharray':'2 2','stroke-opacity':.77}));
-  }
   const d=fit.pathFor(route.geometry),style={d,fill:'none','stroke-linejoin':'round','stroke-linecap':'round'};
   svg.append(csSvg('path',{...style,stroke:'#fff','stroke-width':7,'stroke-opacity':.94}),csSvg('path',{...style,class:'cs-mini-trace',stroke:color,'stroke-width':3.6}));
-  const [sx,sy]=fit.xy(rawA.lat,rawA.lon),[ex,ey]=fit.xy(rawB.lat,rawB.lon);
+  // Use the same rounding as the SVG path so marker centres and trace endpoints match.
+  const endXY=({lat,lon})=>fit.xy(lat,lon).map(n=>Number(n.toFixed(1)));
+  const [sx,sy]=endXY(route.geometry[0]),[ex,ey]=endXY(route.geometry.at(-1));
   const avoid=[[sx,sy],[ex,ey]].map(([x,y])=>({x0:x-8,x1:x+8,y0:y-10,y1:y+10}));
   const layout=csStreetLayout(route,fit.xy,{x0:3,x1:237,y0:4,y1:138},avoid,2,{limitChars:21,maxWidth:109,letterWidth:4.8,padding:8,height:12,offset:7});
   for(const label of layout){
@@ -404,27 +414,29 @@ function csMiniFigure(route,fit,color){
    const tip=csSvg('title');tip.textContent=label.name;text.append(tip);svg.append(text);
   }
   svg.append(csSvg('circle',{class:'cs-mini-start',cx:sx,cy:sy,r:4.8,fill:'#27203f',stroke:'#fff','stroke-width':1.7}),
-   csSvg('path',{class:'cs-mini-end',d:`M${ex} ${ey-6}L${ex+6} ${ey}L${ex} ${ey+6}L${ex-6} ${ey}Z`,fill:'#9f285c',stroke:'#fff','stroke-width':1.7}));
+   csSvg('circle',{class:'cs-mini-end',cx:ex,cy:ey,r:4.8,fill:'#9f285c',stroke:'#fff','stroke-width':1.7}));
  }
  const cap=document.createElement('figcaption');cap.className='cs-mini-caption';
- for(const [label,extra] of [['Start',''],['Destination','cs-end-key']]){
+ for(const [label,extra] of [['Road start',''],['Road end','cs-end-key']]){
   const key=document.createElement('span');key.className=`cs-mini-key ${extra}`;
   key.append(document.createElement('i'),csText('span',label));cap.append(key);
  }
  fig.append(svg,cap);return fig;
 }
 
-function displayRoutes(result, keepView=false) {
+function displayRoutes(result, keepView=false, preview=null) {
+    const target=preview?.target||routesContainer;
     const oldChoice=keepView?chosenRoute:null;
     const previousScroll=keepView?(routesContainer.querySelector('.cs-route-board')?.scrollLeft||0):0;
-    lastResult=result;
-    chosenRoute=null;visibleRoutes=[];
-    routesContainer.replaceChildren();routeLines.clearLayers();
-    cs('csRouteTools').hidden=false;
+    if(!preview){
+      lastResult=result;chosenRoute=null;visibleRoutes=[];routeLines.clearLayers();
+      cs('csRouteTools').hidden=false;
+    }
+    target.replaceChildren();
     const baseline=result.routes.find(r=>r.route_type==='shortest');
     const shapes=new Map(result.routes.map(r=>[r.route_type,JSON.stringify(r.geometry)]));
     const missing=Object.keys(routeNames).filter(type=>!shapes.has(type));
-    if(missing.length)routesContainer.append(csText('p',`Not available for this trip: ${missing.map(k=>routeNames[k]).join(', ')}. Routes using the risk index require scored edges.`, 'cs-help'));
+    if(missing.length)target.append(csText('p',`Not available for this trip: ${missing.map(k=>routeNames[k]).join(', ')}. Routes using the risk index require scored edges.`, 'cs-help'));
     const board=document.createElement('div');board.className='cs-route-board';board.dataset.count=String(result.routes.length);
     board.tabIndex=0;board.setAttribute('role','region');board.setAttribute('aria-label','Side-by-side route previews');
     const nav=document.createElement('div');nav.className='cs-row cs-navigator';nav.setAttribute('role','group');nav.setAttribute('aria-label','Jump to route preview');
@@ -433,12 +445,24 @@ function displayRoutes(result, keepView=false) {
     const short={shortest:'Shortest',balanced:'Balanced',lower_risk:'Lower estimated risk'};
     for(const route of result.routes){
         const type=route.route_type,color=routeColors[type],stats=csMetrics(route,baseline);
-        const line=L.polyline(route.geometry.map(point=>[point.lat,point.lon]),{color,weight:5,opacity:.83,bubblingMouseEvents:false}).addTo(routeLines);
+        let line;
+        if(!preview){
+        line=L.polyline(route.geometry.map(point=>[point.lat,point.lon]),{color,weight:5,opacity:.83,smoothFactor:0,bubblingMouseEvents:false}).addTo(routeLines);
         line.bindPopup(csText('span',routeNames[type]),{autoPan:false});
         line.on('click',()=>csSelection(type,false));
+        }
         const card=document.createElement('article');card.className='route-card';card.dataset.route=type;card.style.setProperty('--cs-route-color',color);
         const head=document.createElement('div');head.className='cs-route-head';head.append(csText('span',tags[type],'cs-route-tag'),csText('h3',routeNames[type]));
+        if(preview){
+          const kannada=document.documentElement.lang==='kn';
+          const suggestion=type==='shortest'?(kannada?'ಇಕಾನಮಿಗೆ ಸೂಚಿಸಲಾಗಿದೆ':'Suggested for Economy'):
+            type==='balanced'?(kannada?'ಕಂಫರ್ಟ್‌ಗೆ ಸೂಚಿಸಲಾಗಿದೆ':'Suggested for Comfort'):null;
+          if(suggestion)head.append(csText('span',suggestion,'bsp-tier-badge'));
+        }
         card.append(head,csMiniFigure(route,fit,color));
+        if(preview&&type==='lower_risk')card.append(csText('p',document.documentElement.lang==='kn'?
+          'ಐತಿಹಾಸಿಕ ಸೂಚ್ಯಂಕಕ್ಕೆ ದೂರಕ್ಕಿಂತ ಹೆಚ್ಚು ಆದ್ಯತೆ. ಈ ಮಾರ್ಗ ಹೆಚ್ಚು ದೂರವಾಗಬಹುದು.':
+          'Gives the historical index more weight than Balanced. May take a longer route.', 'cs-help bsp-risk-priority'));
         const matches=[...shapes].filter(([other,geometry])=>other!==type&&geometry===shapes.get(type));
         card.append(csText('p',matches.length?`Same path as ${matches.map(([other])=>routeNames[other]).join(' and ')}.`:stats.base?'Reference route for comparisons.':'Distinct path in this comparison.', 'cs-help cs-overlap'));
         const table=document.createElement('dl');table.className='cs-quick-stats';
@@ -448,18 +472,28 @@ function displayRoutes(result, keepView=false) {
         let detail='Shortest-route baseline';
         if(!stats.base)detail=baseline?`vs. shortest: ${stats.signed(stats.delta,3)} km · ${stats.signed(stats.deltaTime,1)} min · ${stats.rel}`:'Shortest comparison unavailable';
         card.append(csText('p',detail,'cs-help cs-delta'));
-        const btn=csText('button','View Route','cs-open-map');btn.type='button';btn.title='View on the interactive map';btn.addEventListener('click',()=>csSelection(type,true));
-        visibleRoutes.push({route,line,btn,card});card.append(csStreetList(route,result.endpoints),btn);board.append(card);
+        const btn=csText('button','View Route','cs-open-map');btn.type='button';btn.title='View on the interactive map';btn.addEventListener('click',()=>preview?preview.open(type):csSelection(type,true));
+        if(!preview)visibleRoutes.push({route,line,btn,card});
+        card.append(csStreetList(route,result.endpoints),btn);
+        if(preview?.book){
+          const confirm=csText('button',document.documentElement.lang==='kn'?'ಬುಕಿಂಗ್ ದೃಢೀಕರಿಸಿ':'Confirm booking','bsp-book-route');
+          confirm.type='button';confirm.addEventListener('click',()=>preview.book({mode:type,name:routeNames[type],distance:route.distance_km}));
+          confirm.setAttribute('aria-label',`${confirm.textContent} · ${routeNames[type]}`);
+          card.append(confirm);
+        }
+        board.append(card);
         const jump=csText('button',short[type]);jump.type='button';jump.style.setProperty('--cs-route-color',color);
         jump.onclick=()=>{if(board.scrollWidth>board.clientWidth)board.scrollTo({left:card.offsetLeft-2,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});else btn.focus({preventScroll:true});};
         nav.append(jump);
     }
-    routesContainer.append(nav,csText('p','Swipe across on a phone, or tap a route name. All previews use the same map scale.', 'cs-help cs-scroll-hint'),board,
-      csText('p','Roads: © OpenStreetMap contributors (ODbL). Dotted links show where a selected point snaps to a nearby road node.', 'cs-help cs-under-note'));
+    target.append(nav,csText('p','Swipe across on a phone, or tap a route name. All previews use the same map scale.', 'cs-help cs-scroll-hint'),board,
+      csText('p','Roads: © OpenStreetMap contributors (ODbL). The filled circles mark the ends of the routed road, which may be a short distance from a selected landmark.', 'cs-help cs-under-note'));
+    if(preview){target.append(csText('p',result.limitations,'cs-help'));return;}
     if(previousScroll)board.scrollLeft=previousScroll;
     csSelection(oldChoice,false);
-    if(!keepView&&visibleRoutes.length)map.fitBounds(L.featureGroup(visibleRoutes.map(o=>o.line)).getBounds(),{padding:[25,25],maxZoom:17});
+    if(!keepView&&visibleRoutes.length)csFitInteractiveRoutes(visibleRoutes);
     routesContainer.append(csText('p',result.limitations,'cs-help'));
+    routesContainer.dispatchEvent(new Event('safeher:routes'));
 }
 
 
@@ -503,11 +537,11 @@ searchButton.addEventListener("click", async function () {
         validateLocation(destination);
 
         pin([origin.lat, origin.lon],"#7c1e9d")
-            .bindPopup(csText('span',`Start: ${originValue}`),{autoPan:false})
+            .bindPopup(csText('span',`Selected pickup: ${originValue}`),{autoPan:false})
             .addTo(markers);
 
         pin([destination.lat, destination.lon],"#b82454")
-            .bindPopup(csText('span',`Destination: ${destinationValue}`),{autoPan:false})
+            .bindPopup(csText('span',`Selected destination: ${destinationValue}`),{autoPan:false})
             .addTo(markers);
 
         map.fitBounds([
@@ -699,12 +733,12 @@ function csSelection(key,jump){
   o.card.dataset.active=String(active);o.btn.setAttribute('aria-pressed',String(active));
   if(active)o.line.bringToFront();
  }
+ const sel=visibleRoutes.find(o=>o.route.route_type===key),shown=sel?[sel]:visibleRoutes;
+ csShowRoadEndpoints(shown[0]?.route,lastResult?.endpoints);
  csScheduleStreetLabels();
  if(!jump||!visibleRoutes.length)return;
- const sel=visibleRoutes.find(o=>o.route.route_type===key);
  if(!map.hasLayer(routeLines)){map.addLayer(routeLines);cs('routeLayer').checked=true;}
- if(sel){map.closePopup();map.fitBounds(sel.line.getBounds(),{padding:[25,25],maxZoom:17});}
- else{map.closePopup();map.fitBounds(L.featureGroup(visibleRoutes.map(o=>o.line)).getBounds(),{padding:[25,25],maxZoom:17});}
+ map.closePopup();csFitInteractiveRoutes(shown);
  cs('map').scrollIntoView({behavior:'smooth',block:'center'});
 }
 cs('csAllRoutes').onclick=()=>csSelection(null,true);
@@ -804,6 +838,12 @@ function csStreetList(route,selection){
 }
 
 
+SafeHerBookingCards=async (originValue,destinationValue,target,open,stillCurrent,book)=>{
+ const origin=await findLocation(originValue),destination=await findLocation(destinationValue);
+ validateLocation(origin);validateLocation(destination);
+ const result=SafeHerRouteData.calculate({origin,destination,preference:'balanced'});
+ if(stillCurrent())displayRoutes({...result,endpoints:{origin,destination,originValue,destinationValue}},false,{target,open,book});
+};
 loadAllRiskZones();
 SafeHerFacilities.mount(map);
 return map;

@@ -23,6 +23,13 @@ class Trip(Base):
     share_until = Column(Float)
 
 
+class TripRouteChoice(Base):
+    """Explicit route card choice; separate table keeps existing SQLite files compatible."""
+    __tablename__ = 'trip_route_choices'
+    id = Column(ForeignKey('trip_lifecycle.id'), primary_key=True)
+    mode = Column(String(20), nullable=False)
+
+
 class TripIncident(Base):
     __tablename__ = 'trip_incidents'
     id = Column(Integer, primary_key=True)

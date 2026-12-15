@@ -37,6 +37,20 @@ def live_html():
     swap('const API_BASE = "http://127.0.0.1:8000";', 'const API_BASE = "";')
     swap('const result = await call("/bookings/", {', 'const result = await call("/trips/match", {')
     swap('vehicle_id: p.vehicleId,', 'vehicle_type: LiveTrip.vehicleType(p.vehicleId),')
+    swap('ride_type: p.rideType,', 'ride_type: p.rideType, route_mode: p.routeMode,')
+    swap('  async submit(e){\n   e.preventDefault();if(this.sending)return;',
+         '  async submit(e,routeChoice){\n   e.preventDefault();if(this.sending)return;')
+    swap("vehicleId:vehicle.id,pickup,drop,date:$('#bDate').value,time:$('#bTime').value,",
+         "vehicleId:vehicle.id,pickup,drop,routeMode:routeChoice?.mode,date:routeChoice?.day||$('#bDate').value,time:routeChoice?.time||$('#bTime').value,")
+    swap('Confirm booking →</button>', 'Confirm booking without a route choice →</button>')
+    swap('rideType: b.ride_type,', 'rideType: b.ride_type, routeName: b.route_name,')
+    swap('${esc(b.driverName)} · ${esc(b.rideType||"Economy")} ·',
+         '${esc(b.driverName)} · ${esc(b.rideType||"Economy")}${b.routeName ? ` · ${esc(b.routeName)}` : ""} ·')
+    swap('${esc(b.driverName)} · ${esc(b.rideType)}',
+         '${esc(b.driverName)} · ${esc(b.rideType)}${b.routeName ? ` · ${esc(b.routeName)}` : ""}')
+    swap('<p>Destination: ${esc(b.destination)}</p>',
+         '<p>Destination: ${esc(b.destination)}</p>${b.route_name?`<p>Booked route: ${esc(b.route_name)}</p>`:""}')
+
     swap('const rows = await call("/bookings/my-bookings");', 'const rows = await call("/trips/list/rider");')
     swap('vehicleId: b.vehicle_id,', 'vehicleId: b.vehicle_id, pickupPin: b.pickup_pin, pinLocked: b.pin_locked, managed: b.managed,')
     swap('return API.driverCall("/bookings/requests");', 'return API.driverCall("/trips/list/driver");')
@@ -86,12 +100,16 @@ def live_html():
     script_end = html.index('</script>', script_start) + len('</script>')
     html = html[:script_start] + (assets / 'check-safety-scripts.html').read_text(encoding='utf-8') + html[script_end:]
     swap('>Route Safety Map</button>', '>Check safety</button>')
-    swap("'vidhan soudha':'vidhana soudha'})[k]", "'vidhan soudha':'vidhana soudha','shantinagar':'shantinagara ttmc','shanti nagar':'shantinagara ttmc','shivajinagar':'shivajinagar bus station','shivaji nagar':'shivajinagar bus station'})[k]")
+    swap("'vidhan soudha':'vidhana soudha'})[k]", "'vidhan soudha':'vidhana soudha','shantinagar':'shantinagara ttmc','shanti nagar':'shantinagara ttmc','shantinagara':'shantinagara ttmc','shivajainagr':'shivajinagar bus station','shivajinagar':'shivajinagar bus station','shivaji nagar':'shivajinagar bus station'})[k]")
     swap("'central bengaluru':[12.9716,77.5946]", "'central bengaluru':[12.9716,77.5946],'shantinagara ttmc':[12.954469,77.592434],'shivajinagar bus station':[12.983409,77.603104]")
     swap('id="bPickup" placeholder=', 'id="bPickup" list="local-landmarks" placeholder=')
     swap('id="bDrop" placeholder=', 'id="bDrop" list="local-landmarks" placeholder=')
+    swap('A standard ride for everyday trips.', 'A budget-friendly ride.', n=3)
+    swap('ದಿನನಿತ್ಯದ ಪ್ರಯಾಣಕ್ಕೆ ಸಾಮಾನ್ಯ ಸವಾರಿ.', 'ಕೈಗೆಟುಕುವ ದರದ ಸವಾರಿ.')
     swap('More space for an easier ride.', 'An upgrade from Economy with added comfort.', n=3)
     swap('ಸುಲಭ ಪ್ರಯಾಣಕ್ಕಾಗಿ ಹೆಚ್ಚಿನ ಸ್ಥಳ.', 'ಇಕಾನಮಿಗಿಂತ ಹೆಚ್ಚು ಆರಾಮದಾಯಕ ಸವಾರಿ.')
+    swap('</head>', '<link rel="stylesheet" href="/app/booking-safety-preview.css"></head>')
+    swap('</body>', '<script src="/app/booking-safety-preview.js"></script></body>')
     return html
 
 
@@ -135,3 +153,13 @@ def check_safety_css():
 @router.get('/app/facilities.js')
 def facilities_js():
     return FileResponse(assets / 'facilities.js', media_type='text/javascript', headers=HEADERS)
+
+
+@router.get('/app/booking-safety-preview.css')
+def booking_safety_preview_css():
+    return FileResponse(assets / 'booking-safety-preview.css', media_type='text/css', headers=HEADERS)
+
+
+@router.get('/app/booking-safety-preview.js')
+def booking_safety_preview_js():
+    return FileResponse(assets / 'booking-safety-preview.js', media_type='text/javascript', headers=HEADERS)

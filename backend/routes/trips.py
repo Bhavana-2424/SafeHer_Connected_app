@@ -11,7 +11,7 @@ from time import time
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from PIL import Image
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from models.booking import Booking
 from models.provider import Provider
-from models.trip import DriverLicence, RiderDeclaration, Trip, TripIncident
+from models.trip import DriverLicence, RiderDeclaration, Trip, TripIncident, TripRouteChoice
 from models.user import User
 from schemas.routing import Location, RouteRequest
 from services.routing_service import calculate_routes
@@ -31,6 +31,8 @@ router = APIRouter(prefix='/trips', tags=['Shared rides'])
 IST = ZoneInfo('Asia/Kolkata')
 CAPACITY = {'Auto': 3, 'Bike': 1, 'Scooter': 1, 'Mini': 4, 'Sedan': 4, 'SUV': 6, 'MPV': 6}
 ACTIVE = ('pending', 'accepted', 'in_progress')
+ROUTE_NAMES = {'shortest': 'Shortest Route', 'balanced': 'Balanced Route',
+               'lower_risk': 'Lower Estimated Risk Route'}
 LANDMARKS = {
     'mg road metro station': (12.9756, 77.6068), 'cubbon park': (12.9763, 77.5929),
     'vidhana soudha': (12.9791, 77.5913), 'kanteerava stadium': (12.9702, 77.5933),
@@ -53,6 +55,7 @@ class NewRide(BaseModel):
     notes: str = Field(default='', max_length=500)
     booked_for: Literal['self', 'other'] = 'self'
     ride_language: str = Field(default='', max_length=30)
+    route_mode: Literal['shortest', 'balanced', 'lower_risk'] | None = None
 
 
 class Decision(BaseModel):
@@ -90,7 +93,8 @@ def coordinates(value):
     if key != 'central bengaluru':
         key = key.removesuffix(' bengaluru').strip(', ')
     key = {'mg road': 'mg road metro station', 'cubbon': 'cubbon park', 'vidhan soudha': 'vidhana soudha', 'shantinagar': 'shantinagara ttmc',
-           'shanti nagar': 'shantinagara ttmc', 'shivajinagar': 'shivajinagar bus station',
+           'shanti nagar': 'shantinagara ttmc', 'shantinagara': 'shantinagara ttmc', 'shivajinagar': 'shivajinagar bus station',
+           'shivajainagr': 'shivajinagar bus station',
            'shivaji nagar': 'shivajinagar bus station'}.get(key, key)
     try:
         lat, lon = LANDMARKS.get(key) or tuple(map(float, key.split(',')))
@@ -99,11 +103,14 @@ def coordinates(value):
         fail(422, 'Choose a listed Bengaluru landmark or enter latitude, longitude.')
 
 
-def route_for(body, preference='balanced'):
+def route_for(body, preference='balanced', *, strict=False):
     request = RouteRequest(origin=coordinates(body.pickup), destination=coordinates(body.destination),
                            time=datetime.now(IST), preference=preference)
     result = calculate_routes(request)
-    return next((r for r in result.routes if r.route_type == preference), result.routes[0])
+    selected = next((r for r in result.routes if r.route_type == preference), None)
+    if selected is None and strict:
+        fail(422, 'This route option is unavailable. Choose another route before booking.')
+    return selected or result.routes[0]
 
 
 def matches(db, user, vehicle=None, date=None, clock=None):
@@ -120,9 +127,11 @@ def matches(db, user, vehicle=None, date=None, clock=None):
 
 
 @router.get('/rates')
-def rates(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def rates(db: Session = Depends(get_db), user: User = Depends(get_current_user),
+          date: str | None = Query(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$'),
+          clock: str | None = Query(default=None, pattern=r'^\d{2}:\d{2}$')):
     result = {}
-    for p in matches(db, user):
+    for p in matches(db, user, date=date if clock else None, clock=clock):
         result.setdefault(p.vehicle_type, p.fare_per_km)
     return result
 
@@ -148,7 +157,7 @@ def match(body: NewRide, db: Session = Depends(get_db), user: User = Depends(get
         fail(422, 'This vehicle does not have enough passenger seats.')
     if not db.get(RiderDeclaration, user.id):
         fail(403, 'Confirm the rider declaration before booking.')
-    route = route_for(body, 'shortest')
+    route = route_for(body, body.route_mode or 'shortest', strict=body.route_mode is not None)
     # Release read transaction before acquiring the write lock.
     db.rollback()
     lock(db)
@@ -165,6 +174,11 @@ def match(body: NewRide, db: Session = Depends(get_db), user: User = Depends(get
     db.flush()
     t = Trip(id=row.id, booked_for=body.booked_for, language=body.ride_language, vehicle=body.vehicle_type)
     db.add(t)
+    if body.route_mode is not None:
+        # Store the server-calculated plan now; PIN verification must not substitute another route.
+        t.plan = [[p.lat, p.lon] for p in route.geometry]
+        db.flush()
+        db.add(TripRouteChoice(id=t.id, mode=route.route_type))
     db.commit()
     return summary(db, row, t)
 
@@ -184,6 +198,8 @@ def summary(db, b, t, *, rider=False):
                 booked_for=t.booked_for if t else 'self', ride_language=t.language if t else '', managed=bool(t),
                 accepted_at=t.accepted_at if t else None, started_at=t.started_at if t else None,
                 pin_locked=bool(t and t.attempts >= 5))
+    choice = db.get(TripRouteChoice, t.id) if t else None
+    data.update(route_mode=choice.mode if choice else None, route_name=ROUTE_NAMES.get(choice.mode) if choice else None)
     if rider and b.status == 'accepted' and t and t.nonce and t.attempts < 5:
         data['pickup_pin'] = pin_for(t)
     return data
@@ -254,7 +270,8 @@ def start(rid: int, body: Pin, db: Session = Depends(get_db), user: User = Depen
         fail(403, 'Driver approval is required to start this trip.')
     if db.scalar(select(Booking.id).where(Booking.provider_id == b.provider_id, Booking.status == 'in_progress').limit(1)):
         fail(409, 'End the current ride first.')
-    t.plan = [[p.lat, p.lon] for p in route_for(b).geometry]
+    if not t.plan:  # Existing and standard bookings keep their previous workflow.
+        t.plan = [[p.lat, p.lon] for p in route_for(b).geometry]
     t.started_at, t.nonce, b.status = time(), None, 'in_progress'
     db.commit()
     return summary(db, b, t)
@@ -351,7 +368,7 @@ def track(rid: int, response: Response, db: Session = Depends(get_db), user: Use
     data = tracking(t)
     data['side'] = role
     view = summary(db, b, t)
-    data['trip'] = {k: view[k] for k in ('driver_name', 'rider_name', 'destination', 'vehicle_name')}
+    data['trip'] = {k: view[k] for k in ('driver_name', 'rider_name', 'destination', 'vehicle_name', 'route_name')}
     return data
 
 
