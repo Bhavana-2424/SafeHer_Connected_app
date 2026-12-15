@@ -118,3 +118,12 @@
 #page-safety .sh-hospital{background:#97374c}
 
 #page-safety .cs-map-pin-note{margin:6px 0 10px}
+
+/* Keep short road and area summaries legible even when map labels cannot fit. */
+:is(#page-safety,#bspInline) .cs-route-name-summary{display:grid;gap:4px;font-size:11px;line-height:1.4;overflow-wrap:anywhere;color:#51405b}
+:is(#page-safety,#bspInline) .cs-route-name-summary p{margin:0;font-size:inherit}
+:is(#page-safety,#bspInline) .cs-route-name-summary p+ p{color:#65526d}
+#page-safety .cs-map-route-names:not([hidden]){margin:8px 0;padding:8px 10px;background:#f6eff8;border:1px solid #e6d8ea;border-radius:8px;color:#342743}
+#page-safety .cs-map-route-names h3{font-size:13px;margin:0 0 4px}
+:is(#page-safety,#bspInline) .cs-mini-area-name{font:700 7.6px system-ui,sans-serif;fill:#694777;stroke:#fffaff;stroke-width:2.3px;paint-order:stroke fill;stroke-linejoin:round}
+#page-safety #map .cs-map-area-name{color:#623b72;background:#fff3ff;border:1px solid #b098bf;border-radius:10px;padding:2px 6px;font-size:11px;font-weight:700}

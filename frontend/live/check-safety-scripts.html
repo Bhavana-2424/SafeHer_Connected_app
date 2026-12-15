@@ -78,6 +78,8 @@ const SafeHerRouteData=(()=>{
 })();
 
 let SafeHerRoadMap, SafeHerBookingCards;
+// A score of zero is valid; an unscored route is never treated as the lowest.
+const csLowestHistoricalRoute=routes=>routes.filter(r=>Number.isFinite(r.risk_score)).sort((a,b)=>a.risk_score-b.risk_score||a.distance_km-b.distance_km)[0];
 function openSafeHerRouteMap() {
   if(!SafeHerRoadMap) SafeHerRoadMap = makeSafeHerRouteMap();
   requestAnimationFrame(()=>SafeHerRoadMap.invalidateSize());
@@ -408,10 +410,17 @@ function csMiniFigure(route,fit,color){
   const endXY=({lat,lon})=>fit.xy(lat,lon).map(n=>Number(n.toFixed(1)));
   const [sx,sy]=endXY(route.geometry[0]),[ex,ey]=endXY(route.geometry.at(-1));
   const avoid=[[sx,sy],[ex,ey]].map(([x,y])=>({x0:x-8,x1:x+8,y0:y-10,y1:y+10}));
-  const layout=csStreetLayout(route,fit.xy,{x0:3,x1:237,y0:4,y1:138},avoid,2,{limitChars:21,maxWidth:109,letterWidth:4.8,padding:8,height:12,offset:7});
+  const view={x0:3,x1:237,y0:4,y1:138};
+  const layout=csStreetLayout(route,fit.xy,view,avoid,2,{limitChars:21,maxWidth:109,letterWidth:4.8,padding:8,height:12,offset:7});
   for(const label of layout){
    const text=csSvg('text',{class:'cs-mini-street',x:label.x,y:label.y,'text-anchor':'middle'});text.textContent=label.short;
    const tip=csSvg('title');tip.textContent=label.name;text.append(tip);svg.append(text);
+   const w=Math.min(109,Array.from(label.short).length*4.8+8);
+   avoid.push({x0:label.x-w/2,x1:label.x+w/2,y0:label.y-8,y1:label.y+6});
+  }
+  for(const place of csAreaNameLayout(route,fit.xy,view,avoid,2,{limitChars:24,letterWidth:4.6,padding:9,height:12,offset:9})){
+   const text=csSvg('text',{class:'cs-mini-area-name',x:place.x,y:place.ly,'text-anchor':'middle','dominant-baseline':'central'});text.textContent=place.short;
+   const tip=csSvg('title');tip.textContent=`Nearby: ${place.name}`;text.append(tip);svg.append(text);
   }
   svg.append(csSvg('circle',{class:'cs-mini-start',cx:sx,cy:sy,r:4.8,fill:'#27203f',stroke:'#fff','stroke-width':1.7}),
    csSvg('circle',{class:'cs-mini-end',cx:ex,cy:ey,r:4.8,fill:'#9f285c',stroke:'#fff','stroke-width':1.7}));
@@ -426,59 +435,65 @@ function csMiniFigure(route,fit,color){
 
 function displayRoutes(result, keepView=false, preview=null) {
     const target=preview?.target||routesContainer;
-    const oldChoice=keepView?chosenRoute:null;
+    const night=preview ? preview.night : routesContainer.closest('#page-booking')?.dataset.bspNight==='true';
+    const lowest=night?csLowestHistoricalRoute(result.routes):null;
+    const displayed=night?(lowest?[lowest]:[]):result.routes;
+    const nightTitle=document.documentElement.lang==='kn'?'ಕಡಿಮೆ ಐತಿಹಾಸಿಕ ಸೂಚ್ಯಂಕದ ಮಾರ್ಗ':'Lowest historical index route';
+    const nameFor=type=>night?nightTitle:routeNames[type];
+    const oldChoice=keepView&&displayed.some(route=>route.route_type===chosenRoute)?chosenRoute:null;
     const previousScroll=keepView?(routesContainer.querySelector('.cs-route-board')?.scrollLeft||0):0;
     if(!preview){
       lastResult=result;chosenRoute=null;visibleRoutes=[];routeLines.clearLayers();
-      cs('csRouteTools').hidden=false;
+      cs('csRouteTools').hidden=false;cs('csAllRoutes').hidden=!!night;
     }
     target.replaceChildren();
     const baseline=result.routes.find(r=>r.route_type==='shortest');
     const shapes=new Map(result.routes.map(r=>[r.route_type,JSON.stringify(r.geometry)]));
     const missing=Object.keys(routeNames).filter(type=>!shapes.has(type));
-    if(missing.length)target.append(csText('p',`Not available for this trip: ${missing.map(k=>routeNames[k]).join(', ')}. Routes using the risk index require scored edges.`, 'cs-help'));
-    const board=document.createElement('div');board.className='cs-route-board';board.dataset.count=String(result.routes.length);
-    board.tabIndex=0;board.setAttribute('role','region');board.setAttribute('aria-label','Side-by-side route previews');
+    if(!night&&missing.length)target.append(csText('p',`Not available for this trip: ${missing.map(k=>routeNames[k]).join(', ')}. Routes using the risk index require scored edges.`, 'cs-help'));
+    if(night&&!lowest)target.append(csText('p','No route with a historical index is available for this trip.','cs-help'));
+    const board=document.createElement('div');board.className='cs-route-board';board.dataset.count=String(displayed.length);
+    board.tabIndex=0;board.setAttribute('role','region');board.setAttribute('aria-label',night?nightTitle:'Side-by-side route previews');
     const nav=document.createElement('div');nav.className='cs-row cs-navigator';nav.setAttribute('role','group');nav.setAttribute('aria-label','Jump to route preview');
     const fit=csFitMini(result);
     const tags={shortest:'Distance first',balanced:'Distance + historical index',lower_risk:'Historical index first'};
     const short={shortest:'Shortest',balanced:'Balanced',lower_risk:'Lower estimated risk'};
-    for(const route of result.routes){
+    for(const route of displayed){
         const type=route.route_type,color=routeColors[type],stats=csMetrics(route,baseline);
         let line;
         if(!preview){
         line=L.polyline(route.geometry.map(point=>[point.lat,point.lon]),{color,weight:5,opacity:.83,smoothFactor:0,bubblingMouseEvents:false}).addTo(routeLines);
-        line.bindPopup(csText('span',routeNames[type]),{autoPan:false});
+        line.bindPopup(csText('span',nameFor(type)),{autoPan:false});
         line.on('click',()=>csSelection(type,false));
         }
         const card=document.createElement('article');card.className='route-card';card.dataset.route=type;card.style.setProperty('--cs-route-color',color);
-        const head=document.createElement('div');head.className='cs-route-head';head.append(csText('span',tags[type],'cs-route-tag'),csText('h3',routeNames[type]));
-        if(preview){
+        const head=document.createElement('div');head.className='cs-route-head';head.append(csText('span',night?'9 PM–6 AM IST':tags[type],'cs-route-tag'),csText('h3',nameFor(type)));
+        if(preview&&!night){
           const kannada=document.documentElement.lang==='kn';
           const suggestion=type==='shortest'?(kannada?'ಇಕಾನಮಿಗೆ ಸೂಚಿಸಲಾಗಿದೆ':'Suggested for Economy'):
             type==='balanced'?(kannada?'ಕಂಫರ್ಟ್‌ಗೆ ಸೂಚಿಸಲಾಗಿದೆ':'Suggested for Comfort'):null;
           if(suggestion)head.append(csText('span',suggestion,'bsp-tier-badge'));
         }
-        card.append(head,csMiniFigure(route,fit,color));
-        if(preview&&type==='lower_risk')card.append(csText('p',document.documentElement.lang==='kn'?
+        card.append(head,csMiniFigure(route,fit,color),csRouteNameSummary(route,2,3));
+        if(preview&&!night&&type==='lower_risk')card.append(csText('p',document.documentElement.lang==='kn'?
           'ಐತಿಹಾಸಿಕ ಸೂಚ್ಯಂಕಕ್ಕೆ ದೂರಕ್ಕಿಂತ ಹೆಚ್ಚು ಆದ್ಯತೆ. ಈ ಮಾರ್ಗ ಹೆಚ್ಚು ದೂರವಾಗಬಹುದು.':
           'Gives the historical index more weight than Balanced. May take a longer route.', 'cs-help bsp-risk-priority'));
         const matches=[...shapes].filter(([other,geometry])=>other!==type&&geometry===shapes.get(type));
-        card.append(csText('p',matches.length?`Same path as ${matches.map(([other])=>routeNames[other]).join(' and ')}.`:stats.base?'Reference route for comparisons.':'Distinct path in this comparison.', 'cs-help cs-overlap'));
+        if(!night)card.append(csText('p',matches.length?`Same path as ${matches.map(([other])=>routeNames[other]).join(' and ')}.`:stats.base?'Reference route for comparisons.':'Distinct path in this comparison.', 'cs-help cs-overlap'));
         const table=document.createElement('dl');table.className='cs-quick-stats';
         const metrics=[['Distance',`${route.distance_km.toFixed(3)} km`],['Illustrative ETA',`${stats.duration.toFixed(1)} min`],['Historical index',formatRisk(route.risk_score)],['Scored road length',route.coverage_pct<100&&route.coverage_pct>=99.95?'>99.9%':`${route.coverage_pct.toFixed(1)}%`]];
         for(const [label,value] of metrics){const cell=document.createElement('div');cell.append(csText('dt',label),csText('dd',value));table.append(cell);}
         card.append(table);
         let detail='Shortest-route baseline';
         if(!stats.base)detail=baseline?`vs. shortest: ${stats.signed(stats.delta,3)} km · ${stats.signed(stats.deltaTime,1)} min · ${stats.rel}`:'Shortest comparison unavailable';
-        card.append(csText('p',detail,'cs-help cs-delta'));
+        if(!night)card.append(csText('p',detail,'cs-help cs-delta'));
         const btn=csText('button','View Route','cs-open-map');btn.type='button';btn.title='View on the interactive map';btn.addEventListener('click',()=>preview?preview.open(type):csSelection(type,true));
         if(!preview)visibleRoutes.push({route,line,btn,card});
         card.append(csStreetList(route,result.endpoints),btn);
         if(preview?.book){
           const confirm=csText('button',document.documentElement.lang==='kn'?'ಬುಕಿಂಗ್ ದೃಢೀಕರಿಸಿ':'Confirm booking','bsp-book-route');
           confirm.type='button';confirm.addEventListener('click',()=>preview.book({mode:type,name:routeNames[type],distance:route.distance_km}));
-          confirm.setAttribute('aria-label',`${confirm.textContent} · ${routeNames[type]}`);
+          confirm.setAttribute('aria-label',`${confirm.textContent} · ${nameFor(type)}`);
           card.append(confirm);
         }
         board.append(card);
@@ -486,7 +501,8 @@ function displayRoutes(result, keepView=false, preview=null) {
         jump.onclick=()=>{if(board.scrollWidth>board.clientWidth)board.scrollTo({left:card.offsetLeft-2,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});else btn.focus({preventScroll:true});};
         nav.append(jump);
     }
-    target.append(nav,csText('p','Swipe across on a phone, or tap a route name. All previews use the same map scale.', 'cs-help cs-scroll-hint'),board,
+    if(!night)target.append(nav,csText('p','Swipe across on a phone, or tap a route name. All previews use the same map scale.', 'cs-help cs-scroll-hint'));
+    target.append(board,
       csText('p','Roads: © OpenStreetMap contributors (ODbL). The filled circles mark the ends of the routed road, which may be a short distance from a selected landmark.', 'cs-help cs-under-note'));
     if(preview){target.append(csText('p',result.limitations,'cs-help'));return;}
     if(previousScroll)board.scrollLeft=previousScroll;
@@ -723,7 +739,7 @@ function csAreaCard(label,risk){
  return card;
 }
 function csResetResults(){
- lastResult=null;chosenRoute=null;visibleRoutes=[];csStreetLayer.clearLayers();cs('csStale').hidden=true;cs('csRouteTools').hidden=true;cs('csEndpoints').replaceChildren();
+ lastResult=null;chosenRoute=null;visibleRoutes=[];csStreetLayer.clearLayers();csShowMapRouteNames(null);cs('csStale').hidden=true;cs('csRouteTools').hidden=true;cs('csEndpoints').replaceChildren();
 }
 function csSelection(key,jump){
  chosenRoute=key;
@@ -735,6 +751,7 @@ function csSelection(key,jump){
  }
  const sel=visibleRoutes.find(o=>o.route.route_type===key),shown=sel?[sel]:visibleRoutes;
  csShowRoadEndpoints(shown[0]?.route,lastResult?.endpoints);
+ csShowMapRouteNames(shown[0]?.route);
  csScheduleStreetLabels();
  if(!jump||!visibleRoutes.length)return;
  if(!map.hasLayer(routeLines)){map.addLayer(routeLines);cs('routeLayer').checked=true;}
@@ -743,6 +760,7 @@ function csSelection(key,jump){
 }
 cs('csAllRoutes').onclick=()=>csSelection(null,true);
 cs('csEtaSpeed').onchange=()=>{if(lastResult)displayRoutes(lastResult,true);};
+routesContainer.addEventListener('safeher:booking-route-policy',()=>{if(lastResult)displayRoutes(lastResult,true);});
 function csMetrics(route,base){
  const etaKmh=Number(cs('csEtaSpeed').value)||20;
  const duration=route.distance_km*60/etaKmh;
@@ -757,6 +775,191 @@ function csMetrics(route,base){
   else rel=`${Math.abs(change/base.risk_score*100).toFixed(1)}% ${change<0?'lower':'higher'} historical index`;
  }
  return {speed:etaKmh,duration,deltaTime:delta*60/etaKmh,delta,base:route.route_type==='shortest',rel, signed};
+}
+
+// Name points from the bundled central Bengaluru OpenStreetMap/OpenMapTiles snapshot
+// (place layer, © OpenStreetMap contributors, ODbL). Not neighbourhood polygons.
+const csAreaPlaces=[
+ ["Abshot Layout",12.993074,77.58664],
+ ["Adugodi",12.944024,77.608886],
+ ["Akkithimmanahalli",12.959885,77.595448],
+ ["Ambedkar Nagar",12.949084,77.618489],
+ ["Anepalya",12.951019,77.610919],
+ ["Anglo-Indian Quarters",12.963388,77.613956],
+ ["Arab Lines",12.965374,77.606086],
+ ["Ashok Nagar",12.969436,77.60923],
+ ["Austin Town",12.961276,77.615291],
+ ["Austin Town BDA Layout",12.95667,77.615388],
+ ["Balepet",12.973116,77.575933],
+ ["Basappa Garden",12.995933,77.576898],
+ ["Basavanagudi",12.941729,77.575504],
+ ["Benson Town",12.997345,77.603683],
+ ["Bethel Layout",12.956843,77.602363],
+ ["Cambridge Layout",12.970121,77.627774],
+ ["Chakravarty Layout",12.996811,77.585728],
+ ["Chamarajapete",12.958416,77.562919],
+ ["Chickpet",12.969781,77.575691],
+ ["Chinnappa Garden",13.004903,77.598699],
+ ["Chinnayanapalya",12.947913,77.600909],
+ ["Cleveland Town",12.994041,77.611606],
+ ["Commercial Street Market",12.9825,77.60864],
+ ["Corporation Colony",12.982259,77.629577],
+ ["Corporation Quarters",12.966979,77.614514],
+ ["Cottonpete",12.96563,77.565885],
+ ["Craig Park Layout",12.971381,77.615839],
+ ["Cubbonpet",12.9685,77.585229],
+ ["D'Souza Layout",12.96963,77.5968],
+ ["Dodakattappa",12.977581,77.62558],
+ ["Doddigunta",12.992609,77.622592],
+ ["Eramma Layout",12.945644,77.602755],
+ ["Fair Field Layout",12.98539,77.586286],
+ ["Fraser Town, Bengaluru",12.997585,77.613677],
+ ["Gajendra Nagara",12.950799,77.608548],
+ ["Gandhi Bazaar",12.945786,77.570676],
+ ["Gandhi Nagar, Bangalore",12.977152,77.580031],
+ ["Ganigarpet",12.966786,77.583314],
+ ["Gowthamapura",12.968981,77.625344],
+ ["Gupta Layout",12.979687,77.624781],
+ ["Guttahalli",13.000418,77.580385],
+ ["Halasuru",12.977879,77.624668],
+ ["Hanumanthappa Layout",12.976384,77.616836],
+ ["High Grounds",12.986514,77.583078],
+ ["ITI Layout",13.004908,77.604665],
+ ["JK Pura",12.951395,77.600711],
+ ["Jayamahal",12.999085,77.597122],
+ ["Jayamahal Extension",13.001108,77.596956],
+ ["Jayanagar 1st Block",12.941849,77.586898],
+ ["Jayanagar 2nd Block",12.939904,77.582638],
+ ["Jayaraj Nagar",12.981062,77.625677],
+ ["Jogupalya",12.97469,77.628027],
+ ["K H Ranganath Colony",12.964141,77.558155],
+ ["Kalahalli",12.986937,77.623225],
+ ["Kalasipalyam",12.958191,77.576813],
+ ["Kankanpalya",12.942121,77.583985],
+ ["Kaverappa Layout",12.990764,77.59459],
+ ["Keshavaraj Layout",12.9709,77.626927],
+ ["Kothandram Layout",12.98527,77.617877],
+ ["Kumara Park East",12.988626,77.579629],
+ ["Kumara Park West",12.991025,77.577928],
+ ["L.R. Nagar 1st Stage",12.949848,77.615667],
+ ["L.R. Nagar 2nd Stage",12.949696,77.617453],
+ ["Lakkasandra",12.943224,77.599708],
+ ["Lakshmipuram",12.977544,77.630677],
+ ["Langford Gardens",12.963173,77.598018],
+ ["Langford Town",12.957998,77.603731],
+ ["Lower Palace Orchard",13.004317,77.579752],
+ ["Loyola Layout",12.965306,77.612631],
+ ["MV Garden",12.979232,77.622893],
+ ["Madhav Nagar",12.985145,77.577301],
+ ["Mamulpete",12.96873,77.5778],
+ ["Marappa Garden",13.006701,77.603538],
+ ["Mavalli",12.952849,77.581962],
+ ["Munireddypalya",13.007077,77.600405],
+ ["Munniswamy Garden",12.949769,77.623145],
+ ["Murphy Town",12.98021,77.627378],
+ ["Nagamma Nagar",12.969447,77.562527],
+ ["Neelasandra",12.952179,77.61409],
+ ["Nehru Nagar",12.986964,77.575557],
+ ["Officers Colony",12.963252,77.615088],
+ ["Okalipuram",12.983284,77.56603],
+ ["Old Tharagupete",12.967816,77.576625],
+ ["Pottery Town",13.001385,77.607948],
+ ["Pudupadacheri",12.959791,77.600443],
+ ["RV Layout",12.998641,77.583443],
+ ["Raja Ram Mohan Roy Extension",12.96103,77.592772],
+ ["Rajendranagar",12.946638,77.617496],
+ ["Ramachandra Pura",12.985186,77.562221],
+ ["Ranasingpete",12.967544,77.572457],
+ ["Richmond Town",12.963555,77.601585],
+ ["Rudrappa Garden",12.956947,77.618328],
+ ["SK Garden",13.004568,77.606993],
+ ["Sampangirama Nagar",12.966456,77.592262],
+ ["Saraswathipuram",12.974805,77.631637],
+ ["Seshadripuram",12.993189,77.575343],
+ ["Shankarapuram",12.952854,77.570332],
+ ["Shanthala Nagar",12.971417,77.59944],
+ ["Shanti Nagar",12.955536,77.592428],
+ ["Shivajinagar",12.985526,77.605448],
+ ["Siddapura",12.946418,77.59209],
+ ["Sindhi Colony",12.994632,77.616579],
+ ["Sivanchetti Gardens",12.984575,77.613199],
+ ["Someshwaranagar",12.942089,77.592133],
+ ["Someshwarapura",12.969332,77.631417],
+ ["Someshwarpura",12.975767,77.622818],
+ ["Srikantan Layout",12.988061,77.582005],
+ ["Sriramapuram",12.990989,77.563809],
+ ["Sudhama Nagara",12.957548,77.588148],
+ ["Sultanpete",12.969938,77.573873],
+ ["Swimming Pool Extension",12.999577,77.574699],
+ ["Tasker Town",12.980163,77.605818],
+ ["VV Puram",12.953183,77.57611],
+ ["Valluvarpuram",12.995102,77.56838],
+ ["Vannarapete",12.959995,77.617636],
+ ["Vasanth Nagar",12.992175,77.591457],
+ ["Victoria Layout",12.965657,77.614267],
+ ["Vinayaka Nagara",12.94989,77.599252],
+ ["Viveknagar",12.952927,77.62314],
+ ["Williams Town",12.999158,77.606757],
+ ["Wilson Garden",12.948933,77.596827],
+ ["Xavier Layout",12.964956,77.612078],
+ ["Yellagondanpalya",12.962917,77.6127],
+ ["Yellappa Chetty Layout",12.977575,77.618269]
+];
+const csNearCache=new WeakMap();
+function csAreasNear(route){
+ if(csNearCache.has(route))return csNearCache.get(route);
+ // Small local east/north projection for a short central Bengaluru route.
+ const lonScale=111195*Math.cos(CENTER[0]*Math.PI/180);
+ const xy=(lat,lon)=>[(lon-CENTER[1])*lonScale,(lat-CENTER[0])*111195];
+ const line=route.geometry.map(({lat,lon})=>xy(lat,lon));
+ const segments=[];let length=0;
+ for(let i=1;i<line.length;i++){
+  const [x,y]=line[i-1],dx=line[i][0]-x,dy=line[i][1]-y,sq=dx*dx+dy*dy;
+  if(!sq)continue;
+  const metres=Math.sqrt(sq);segments.push({x,y,dx,dy,sq,metres,at:length});length+=metres;
+ }
+ const closest=new Map();
+ for(const [name,lat,lon] of csAreaPlaces){
+  const [px,py]=xy(lat,lon);let dist=Infinity,along=0;
+  for(const {x,y,dx,dy,sq,metres,at} of segments){
+   const t=Math.max(0,Math.min(1,((px-x)*dx+(py-y)*dy)/sq));
+   const d=Math.hypot(px-x-t*dx,py-y-t*dy);
+   if(d<dist){dist=d;along=at+t*metres;}
+  }
+  if(dist<=700&&dist<(closest.get(name)?.dist??Infinity))closest.set(name,{name,lat,lon,dist,along});
+ }
+ const nearby=[...closest.values()].sort((a,b)=>a.dist-b.dist).slice(0,6).sort((a,b)=>a.along-b.along);
+ csNearCache.set(route,nearby);return nearby;
+}
+function csRouteNameSummary(route,maxRoads=3,maxAreas=3){
+ const row=document.createElement('div');row.className='cs-route-name-summary';
+ const roads=[...new Set(route.road_segments.map(part=>part.name?.trim()).filter(Boolean))];
+ const areas=csAreasNear(route).slice(0,maxAreas).map(a=>a.name);
+ function line(label,names,empty){
+  const p=csText('p','');p.append(csText('strong',label+' '),csText('span',names.length?names.join(' · '):empty));row.append(p);
+ }
+ line('Roads on route:',roads.slice(0,maxRoads),'No street names in the offline data.');
+ if(areas.length)line('Nearby areas:',areas);
+ return row;
+}
+function csShowMapRouteNames(route){
+ const el=cs('csMapRouteNames');el.hidden=!route;
+ el.replaceChildren();
+ if(route)el.append(csText('h3',routeNames[route.route_type]),csRouteNameSummary(route,5,6));
+}
+function csAreaNameLayout(route,project,view,avoid,limit,settings){
+ const chosen=[],boxes=avoid.slice();
+ for(const item of [...csAreasNear(route)].sort((a,b)=>a.dist-b.dist)){
+  const [x,y]=project(item.lat,item.lon),short=csShortRoadName(item.name,settings.limitChars),w=Array.from(short).length*settings.letterWidth+settings.padding;
+  if(x<view.x0||x>view.x1||y<view.y0||y>view.y1)continue;
+  for(const dy of [-settings.offset,settings.offset]){
+   const ly=y+dy,b={x0:x-w/2,x1:x+w/2,y0:ly-settings.height/2,y1:ly+settings.height/2};
+   if(b.x0<view.x0||b.x1>view.x1||b.y0<view.y0||b.y1>view.y1||boxes.some(a=>a.x0<b.x1&&a.x1>b.x0&&a.y0<b.y1&&a.y1>b.y0))continue;
+   chosen.push({...item,x,y,ly,dy,short});boxes.push(b);break;
+  }
+  if(chosen.length>=limit)break;
+ }
+ return chosen;
 }
 
 // Name-only overlay: coordinates and route calculations stay unchanged.
@@ -811,11 +1014,19 @@ function csStreetRefresh(){
  for(const pin of markers.getLayers()){
   const p=pin.getLatLng(),[x,y]=project(p.lat,p.lng);avoid.push({x0:x-16,x1:x+16,y0:y-17,y1:y+15});
  }
- const layout=csStreetLayout(route,project,{x0:pad,x1:sz.x-pad,y0:pad,y1:sz.y-21},avoid,sz.x<400?4:9,{limitChars:27,maxWidth:173,letterWidth:6.2,padding:16,height:21,offset:9});
+ const view={x0:pad,x1:sz.x-pad,y0:pad,y1:sz.y-21};
+ const layout=csStreetLayout(route,project,view,avoid,sz.x<400?4:9,{limitChars:27,maxWidth:173,letterWidth:6.2,padding:16,height:21,offset:9});
  for(const item of layout){
   const el=csText('span',item.short);el.title=item.name;
   L.tooltip({permanent:true,interactive:false,direction:'center',offset:[0,-9],className:'cs-street-label',opacity:1})
    .setLatLng(item.coord).setContent(el).addTo(csStreetLayer);
+  const w=Math.min(173,Array.from(item.short).length*6.2+16);
+  avoid.push({x0:item.x-w/2,x1:item.x+w/2,y0:item.y-12,y1:item.y+12});
+ }
+ for(const place of csAreaNameLayout(route,project,view,avoid,sz.x<400?2:4,{limitChars:25,letterWidth:6.4,padding:18,height:21,offset:12})){
+  const el=csText('span',place.short);el.title=`Nearby: ${place.name}`;
+  L.tooltip({permanent:true,interactive:false,direction:'center',offset:[0,place.dy],className:'cs-map-area-name',opacity:1})
+   .setLatLng([place.lat,place.lon]).setContent(el).addTo(csStreetLayer);
  }
 }
 function csScheduleStreetLabels(){
@@ -838,11 +1049,12 @@ function csStreetList(route,selection){
 }
 
 
-SafeHerBookingCards=async (originValue,destinationValue,target,open,stillCurrent,book)=>{
+SafeHerBookingCards=async (originValue,destinationValue,target,open,stillCurrent,book,night=false)=>{
  const origin=await findLocation(originValue),destination=await findLocation(destinationValue);
  validateLocation(origin);validateLocation(destination);
  const result=SafeHerRouteData.calculate({origin,destination,preference:'balanced'});
- if(stillCurrent())displayRoutes({...result,endpoints:{origin,destination,originValue,destinationValue}},false,{target,open,book});
+ if(night&&!csLowestHistoricalRoute(result.routes))throw Error('No scored route');
+ if(stillCurrent())displayRoutes({...result,endpoints:{origin,destination,originValue,destinationValue}},false,{target,open,book,night});
 };
 loadAllRiskZones();
 SafeHerFacilities.mount(map);

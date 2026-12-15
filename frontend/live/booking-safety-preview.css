@@ -5,7 +5,8 @@
 
 #bspInline .bsp-book-route{width:100%;min-height:42px;padding:8px;border:0;border-radius:6px;background:#342043;color:#fff;font:750 12px/1.35 system-ui;cursor:pointer}#bspInline .bsp-book-route:hover{background:#523160}#bspInline .bsp-book-route:focus-visible{outline:3px solid #8a438f;outline-offset:2px}.bsp-review-form{display:grid;gap:6px;margin-top:12px}.bsp-review-form label{font-size:12px;font-weight:700}.bsp-review-form .input{margin:0 0 4px}.bsp-review-form .ops-meta,.bsp-review-form .ops-error{margin:2px 0}.bsp-review-form button:disabled{opacity:.55;cursor:not-allowed}
 
-/* When a card can be booked, there is no second vehicle list, quote or submit button. */
+/* Date, passengers and driver notes stay in review when route cards are available. */
+#page-booking[data-bsp-fallback="hidden"] #formBooking > .form-grid > .field:has(> :is(#bDate,#bSeats,#bNotes)),
 #page-booking[data-bsp-fallback="hidden"] #formBooking > :is(.vehicle-heading,#fareGrid,#tierDescription,#vehicleOptions,#basisHelp,#womenNote,.fleet-payment,#bkErr,button[type="submit"]){display:none}
 #page-booking[data-bsp-fallback="hidden"] > .two-col > div:has(#sumRows){display:none!important}
 #page-booking[data-bsp-fallback="hidden"] > .two-col{grid-template-columns:minmax(0,1fr)}
@@ -17,3 +18,18 @@
 #bspBookingReview .bsp-vehicle-list .vehicle-row:disabled{opacity:.72}
 #bspBookingReview .bsp-vehicle-list .vehicle-row:focus-visible,#bspBookingReview .bsp-vehicle-toggle:focus-visible{outline:2px solid #ff92d7;outline-offset:2px}
 #bspBookingReview #bspReviewRetry:not([hidden]){justify-self:start}
+
+/* These editable details stay in the selected route's booking review. */
+#bspBookingReview .bsp-review-details{min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 3px;padding:8px 9px;border:1px solid #7a5a8280;border-radius:10px}
+#bspBookingReview .bsp-review-details legend{padding:0 4px;color:#f2ceed;font-size:12px;font-weight:750}
+#bspBookingReview .bsp-review-details label{display:block;margin-bottom:4px}
+#bspBookingReview .bsp-review-details .input{width:100%;min-width:0;box-sizing:border-box;color-scheme:dark}
+#bspBookingReview .bsp-review-notes{grid-column:1/-1}
+.bsp-pickup-time{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:8px 16px;align-items:center;margin-bottom:5px}
+.bsp-pickup-time #bTime{color-scheme:dark}
+.bsp-pickup-time #clockMode{margin:0}
+@media(max-width:430px){.bsp-pickup-time{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:375px){#bspBookingReview .bsp-review-details .input{padding-inline:6px}#bspBookingReview .bsp-review-notes{grid-column:1/-1}}
+
+/* A single night card stays compact without changing the daytime card grid. */
+#page-booking[data-bsp-night="true"] :is(#bspInline,#bspPanel) .cs-route-board[data-count="1"]{max-width:540px}

@@ -3047,10 +3047,11 @@ App.enter = function() {
 </script>
 <dialog id="pickupDialog" aria-labelledby="pickupDialogTitle">
 <h3 id="pickupDialogTitle">Who is this ride for?</h3><p class="help" id="pickupAddress"></p><div class="pickup-choices"><button type="button" class="btn btn-primary" data-who="self">For me</button><button type="button" class="btn btn-ghost" data-who="other">For someone else</button><button type="button" class="btn btn-ghost btn-sm" id="closePickup">Cancel</button></div></dialog>
-<script>const DemoClock={manual:false, fill(){
- if(!this.manual){const now=new Date(), p=x=>String(x).padStart(2,'0');
- $('#bDate').value=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}`;
- $('#bTime').value=`${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`;}
+<script>const DemoClock={manual:false, now(){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(({type,value})=>[type,value]));
+ return {date:`${parts.year}-${parts.month}-${parts.day}`,time:`${parts.hour}:${parts.minute}:${parts.second}`};
+}, fill(){
+ if(!this.manual){const now=this.now();$('#bDate').value=now.date;$('#bTime').value=now.time;}
  const sum=$('#demoSummaryTime');if(sum)sum.textContent=`${$('#bDate').value} ${$('#bTime').value}`;
 }};
 for(const k of ['#bDate','#bTime'])$(k).addEventListener('input',()=>{DemoClock.manual=true; $('#clockReset').hidden=false; $('#clockMode').textContent='Using your scheduled pickup time.';});
